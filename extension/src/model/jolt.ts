@@ -53,3 +53,32 @@ export function readPlaygroundLink(link: string): JoltState | undefined {
     return undefined;
   }
 }
+
+/** Endpoint dell'interfaccia "Advanced" di JoltTransformJSON: esegue la trasformazione con il Jolt vero di NiFi. */
+export const nifiJoltPath = (version: string) => `/nifi-jolt-transform-json-ui-${version}/api/standard/transformjson/execute`;
+
+interface PostAt {
+  postAt(path: string, body: unknown): Promise<string>;
+}
+
+/** Prova la spec con il Jolt di NiFi (stessa sessione dell'utente): restituisce l'output o un errore leggibile. */
+export async function runOnNiFi(api: PostAt, version: string, dsl: string, spec: string, input: string): Promise<unknown> {
+  try {
+    const text = await api.postAt(nifiJoltPath(version), {
+      transform: dsl,
+      specification: spec,
+      input,
+      customClass: null,
+      modules: null,
+      expressionLanguageAttributes: {},
+    });
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  } catch (e) {
+    const body = (e as { body?: string }).body;
+    throw new Error(body && body.length < 600 && !body.includes('<html') ? body : (e as Error).message.slice(0, 300));
+  }
+}

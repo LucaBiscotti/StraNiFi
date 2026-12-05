@@ -179,7 +179,7 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
               ) : special === 'regex' ? (
                 <RegexEditor node={node} def={def} edit={edit} />
               ) : special === 'jolt' ? (
-                <JoltEditor node={node} def={def} edit={edit} />
+                <JoltEditor node={node} def={def} edit={edit} api={api} version={info.version} />
               ) : (
                 <XPathEditor node={node} def={def} edit={edit} />
               )

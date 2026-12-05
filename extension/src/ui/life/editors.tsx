@@ -1,8 +1,10 @@
 // Editor dedicati per i processor che in NiFi si configurano a colpi di Expression Language o JSON.
 
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { fromEL, OPS, toEL, type Condition, type ConditionSet, type Op } from '../../model/el.ts';
-import { playgroundLink, readPlaygroundLink, PLAYGROUND_URL } from '../../model/jolt.ts';
+import { playgroundLink, readPlaygroundLink, runOnNiFi, PLAYGROUND_URL } from '../../model/jolt.ts';
+import { joltTransform, sameJson } from '../../model/jolt-engine.ts';
+import type { NiFiApi } from '../../nifi/api.ts';
 import { evalJsonPath, joltKeys, jsonPathNeedsJson, jsonPaths, valueFromEL, valueToEL, type ValueSpec } from '../../model/life.ts';
 import {
   DYNAMIC_REL_PLACEHOLDER,
@@ -454,7 +456,84 @@ export function RegexEditor({ node, def, edit }: EditorProps) {
 
 // ---------------------------------------------------------------- JoltTransformJSON
 
-export function JoltEditor({ node, def, edit }: EditorProps) {
+/** Prova della spec dentro StraNiFi (motore Jolt locale), con verifica facoltativa sul Jolt vero di NiFi. */
+function JoltTry({ dsl, spec, input, expected, setExpected, api, version }: {
+  dsl: string;
+  spec: string;
+  input: string;
+  expected: string;
+  setExpected: (v: string) => void;
+  api?: NiFiApi;
+  version?: string;
+}) {
+  const [nifi, setNifi] = useState<{ ok: boolean; text: string; same?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setNifi(null), [dsl, spec, input]);
+  if (!spec.trim() || !input.trim()) return <div class="muted">Scrivi la spec e un JSON di input: il risultato compare qui, mentre scrivi.</div>;
+  let out: unknown;
+  let error = '';
+  if (spec.includes('${')) error = "La spec usa l'Expression Language: la valuta NiFi, qui non si può provare. Usa \"Verifica con NiFi\" o il playground.";
+  else {
+    try {
+      out = joltTransform(dsl, JSON.parse(spec), JSON.parse(input));
+    } catch (e) {
+      error = e instanceof SyntaxError ? `JSON non valido (spec o input): ${e.message}` : (e as Error).message;
+    }
+  }
+  let check: boolean | undefined;
+  let expError = '';
+  if (expected.trim() && !error) {
+    try {
+      check = sameJson(out, JSON.parse(expected));
+    } catch (e) {
+      expError = `Output atteso: JSON non valido (${(e as Error).message})`;
+    }
+  }
+  const verify = async () => {
+    if (!api || !version) return;
+    setBusy(true);
+    try {
+      const real = await runOnNiFi(api, version, dsl, spec, input);
+      setNifi({ ok: true, text: JSON.stringify(real, null, 2), same: !error ? sameJson(real, out) : undefined });
+    } catch (e) {
+      setNifi({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="jolt-try">
+      <div class="jolt-cols">
+        <div>
+          <div class="prop-name">Risultato {check === true ? <span class="ok">✓ uguale all'atteso</span> : check === false ? <span class="error">✗ diverso dall'atteso</span> : null}</div>
+          {error ? <div class="error">{error}</div> : <pre class="mono jolt-out">{JSON.stringify(out, null, 2)}</pre>}
+        </div>
+        <div>
+          <label class="field">
+            <span>Output atteso (facoltativo, resta solo in StraNiFi)</span>
+            <textarea spellcheck={false} class="mono" rows={8} value={expected} placeholder='{"b": 1}' onInput={(e) => setExpected(val(e))} />
+          </label>
+          {expError && <div class="error">{expError}</div>}
+        </div>
+      </div>
+      {api && version && (
+        <div class="row" style={{ marginTop: '6px' }}>
+          <button class="btn small" disabled={busy} onClick={verify} title="Esegue la spec con il Jolt di questo NiFi (nessun flowfile, niente viene modificato)">
+            {busy ? 'Verifico…' : 'Verifica con NiFi'}
+          </button>
+          {nifi && (
+            <span class={nifi.ok ? (nifi.same === false ? 'error' : 'ok') : 'error'}>
+              {!nifi.ok ? 'NiFi segnala un errore' : nifi.same === false ? 'NiFi dà un risultato diverso: fa fede NiFi' : nifi.same ? 'NiFi dà lo stesso risultato ✓' : 'Risultato di NiFi'}
+            </span>
+          )}
+        </div>
+      )}
+      {nifi && (nifi.same === false || !nifi.ok || nifi.same === undefined) && <pre class="mono jolt-out">{nifi.text}</pre>}
+    </div>
+  );
+}
+
+export function JoltEditor({ node, def, edit, api, version }: EditorProps & { api?: NiFiApi; version?: string }) {
   const keys = joltKeys(def.propertyDescriptors);
   const [paste, setPaste] = useState('');
   const [pasteError, setPasteError] = useState('');
@@ -506,9 +585,12 @@ export function JoltEditor({ node, def, edit }: EditorProps) {
       {specError && <div class="error">{specError}</div>}
       <SampleBox node={node} edit={edit} metaKey="joltInput" label="JSON di input per le prove (resta solo in StraNiFi)" placeholder='{"a": 1}' />
 
+      <h3>Prova</h3>
+      <JoltTry dsl={dsl} spec={spec} input={input} expected={expected} setExpected={(v) => edit((n) => setMeta(n, 'joltExpected', v))} api={api} version={version} />
+
       <h3>Jolt playground</h3>
       <p class="muted" style={{ marginTop: 0 }}>
-        Prova la spec nel playground di jolt-guide. Quando sei soddisfatto, premi "Copy link" nel playground e incolla il link
+        In alternativa, prova la spec nel playground di jolt-guide (sito esterno: non usarlo con dati riservati). Quando sei soddisfatto, premi "Copy link" nel playground e incolla il link
         qui sotto: spec e input tornano in StraNiFi.
       </p>
       <div class="row" style={{ marginBottom: '8px' }}>

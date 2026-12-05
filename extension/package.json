@@ -11,6 +11,7 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "test:nifi": "node test/integration/apply.int.ts",
     "test:highway": "node test/integration/highway.int.ts",
+    "test:jolt": "node test/integration/jolt.int.ts",
     "test:e2e": "node build.mjs && node test/e2e/ui.e2e.ts"
   },
   "license": "UNLICENSED",

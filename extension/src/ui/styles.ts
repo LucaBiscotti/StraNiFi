@@ -375,6 +375,9 @@ select.missing { border-color: #e2a39b; background: #fff7f6; }
 .verdict-dot.ko { color: #b3261e; }
 .proc-list li.on .verdict-dot { color: #fff; }
 .hw-props { padding: 4px 0; }
+.jolt-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.jolt-out { background: #f7f9fa; border: 1px solid var(--line); border-radius: 4px; padding: 8px; margin: 4px 0 0; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.jolt-try .ok { color: #2f7d32; font-weight: 500; }
 .hw-main .tabs { padding-top: 6px; align-items: center; }
 .hw-what { margin-left: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
 .hw-content { flex: 1; overflow: auto; padding: 16px 24px 40px; }

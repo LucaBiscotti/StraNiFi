@@ -61,6 +61,19 @@ export class NiFiApi {
     return (text ? JSON.parse(text) : undefined) as T;
   }
 
+  /** POST fuori da /nifi-api, sulla stessa origine (es. le interfacce "Advanced" dei processor). Ritorna il testo. */
+  async postAt(path: string, body: unknown): Promise<string> {
+    const res = await fetch(new URL(this.base).origin + path, {
+      method: 'POST',
+      headers: this.headers('application/json, text/plain, */*', true),
+      credentials: 'include',
+      body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new NiFiError(res.status, text, 'POST', path);
+    return text;
+  }
+
   /** GET di un contenuto binario (es. il contenuto di un flowfile). */
   async bytes(path: string): Promise<ArrayBuffer> {
     const res = await fetch(this.base + path, { headers: this.headers('*/*', false), credentials: 'include' });
