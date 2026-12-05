@@ -6,6 +6,7 @@ import type { NiFiApi } from '../nifi/api.ts';
 import { loadCatalog, type Catalog } from '../nifi/catalog.ts';
 import type { NiFiInfo } from '../nifi/detect.ts';
 import { loadDraft, saveDraft } from '../storage.ts';
+import { setDialogCloser } from './dialog.ts';
 import { Header } from './Header.tsx';
 import { HighwayDialog } from './highway/HighwayDialog.tsx';
 import { X_SVG } from './icons.tsx';
@@ -48,6 +49,7 @@ export function App(props: AppProps) {
 
   if (!open) return null;
   const close = () => setOpen(null);
+  setDialogCloser(close);
   return (
     <div
       class="overlay"

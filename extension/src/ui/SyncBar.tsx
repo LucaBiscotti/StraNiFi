@@ -7,6 +7,8 @@ import { markDelivered, type StructureDraft } from '../model/structure.ts';
 import { prepareSync, type PreparedSync } from '../model/sync.ts';
 import type { NiFiApi } from '../nifi/api.ts';
 import type { NiFiInfo } from '../nifi/detect.ts';
+import { getSettings } from '../settings.ts';
+import { closeDialog } from './dialog.ts';
 
 interface Props {
   draft: StructureDraft;
@@ -59,6 +61,7 @@ export function SyncBar({ draft, plan, update, api, adapter, info, disabled, onD
     await adapter.refreshCanvas();
     if (out.focus) await adapter.showComponent(out.focus.groupId, out.focus.componentId);
     onDone?.();
+    if (!out.error && !extra && getSettings().autoClose) closeDialog();
   };
 
   const label = draft.target ? 'Applica modifiche…' : 'Crea sul canvas…';

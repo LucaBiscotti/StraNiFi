@@ -10,9 +10,13 @@ import {
   exitsOf,
   graphOf,
   nodeRisk,
+  passed,
   pathOf,
+  recentProcs,
   riskOf,
+  startable,
   suggestedAttrs,
+  suiteOf,
   testable,
   type FlowSel,
   type HwGraph,
@@ -24,7 +28,8 @@ import { leftoverGroups, planRun, removeTestGroup, runHighway, TEMP_PREFIX, type
 import type { NiFiApi } from '../../nifi/api.ts';
 import { loadCatalog, type Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
-import { fetchSnapshot } from '../../nifi/snapshot.ts';
+import { fetchSnapshot, type Snapshot } from '../../nifi/snapshot.ts';
+import { getSettings, useSettings } from '../../settings.ts';
 import { shortType } from '../../nifi/types.ts';
 import { loadHighwayTests, saveHighwayTests } from '../../storage.ts';
 import { Header } from '../Header.tsx';
@@ -32,36 +37,57 @@ import { HIGHWAY_SVG } from '../icons.tsx';
 import { ExpectEditor } from './ExpectEditor.tsx';
 import { applyTool, FlowGraph } from './FlowGraph.tsx';
 import { InputEditor } from './InputEditor.tsx';
+import { PropsEditor } from './PropsEditor.tsx';
 import { Results } from './Results.tsx';
+import { SuitePanel, type SuiteRow } from './Suite.tsx';
 
-type Mode = 'flow' | 'single';
-type Tab = 'path' | 'input' | 'expect' | 'results';
+type Mode = 'flow' | 'single' | 'suite';
+type Tab = 'path' | 'input' | 'props' | 'expect' | 'results';
 
 const NO_SEL: FlowSel = { ends: [], excluded: [] };
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
-function ProcList({ graph, current, onPick }: { graph: HwGraph; current?: string; onPick: (id: string) => void }) {
+function ProcItem({ n, current, test, onPick }: { n: HwNode; current?: string; test?: HwTest; onPick: (id: string) => void }) {
+  return (
+    <li class={n.id === current ? 'on' : ''} onClick={() => onPick(n.id)}>
+      <span class={'run-dot ' + (n.state ?? '').toLowerCase()} title={n.state} />
+      <span class="grow">
+        {n.path.length > 0 && <span class="muted">{n.path.join(' / ')} / </span>}
+        {n.name}
+        <div class="muted">
+          {shortType(n.type ?? '')}
+          {n.source ? ' · sorgente' : ''}
+          {riskOf(n.type) === 'write' ? ' · ⚠ scrive fuori' : ''}
+        </div>
+      </span>
+      {test?.lastOk !== undefined && (
+        <span class={'verdict-dot ' + (test.lastOk ? 'ok' : 'ko')} title={test.lastOk ? 'Ultimo test riuscito' : 'Ultimo test fallito'}>
+          {test.lastOk ? '✓' : '✗'}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function ProcList({ graph, current, tests, onPick }: { graph: HwGraph; current?: string; tests: Record<string, HwTest>; onPick: (id: string) => void }) {
   const [filter, setFilter] = useState('');
+  const settings = useSettings();
   const f = filter.trim().toLowerCase();
   const procs = graph.nodes
     .filter((n) => n.kind === 'processor' && (!f || n.name.toLowerCase().includes(f) || (n.type ?? '').toLowerCase().includes(f)))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => a.path.join('/').localeCompare(b.path.join('/')) || a.name.localeCompare(b.name));
+  const recent = f ? [] : recentProcs(graph, tests, settings.recentCount);
   return (
     <>
       <input type="text" placeholder="Cerca processor…" value={filter} onInput={(e) => setFilter(val(e))} />
       <ul class="proc-list hw-list">
+        {recent.length > 0 && <li class="list-head">Provati di recente</li>}
+        {recent.map((n) => (
+          <ProcItem key={'r' + n.id} n={n} current={current} test={tests[`s:${n.id}`]} onPick={onPick} />
+        ))}
+        {recent.length > 0 && <li class="list-head">Tutti</li>}
         {procs.map((n) => (
-          <li key={n.id} class={n.id === current ? 'on' : ''} onClick={() => onPick(n.id)}>
-            <span class={'run-dot ' + (n.state ?? '').toLowerCase()} title={n.state} />
-            <span class="grow">
-              {n.name}
-              <div class="muted">
-                {shortType(n.type ?? '')}
-                {n.source ? ' · sorgente' : ''}
-                {riskOf(n.type) === 'write' ? ' · ⚠ scrive fuori' : ''}
-              </div>
-            </span>
-          </li>
+          <ProcItem key={n.id} n={n} current={current} test={tests[`s:${n.id}`]} onPick={onPick} />
         ))}
         {!procs.length && <li class="muted">Nessun processor in questo gruppo.</li>}
       </ul>
@@ -69,8 +95,22 @@ function ProcList({ graph, current, onPick }: { graph: HwGraph; current?: string
   );
 }
 
-function NodeList({ graph, sel, path, onChange }: { graph: HwGraph; sel: FlowSel; path: Set<string>; onChange: (s: FlowSel) => void }) {
-  const nodes = graph.nodes.filter(testable).sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+function NodeList({ graph, sel, path, expand, onChange, onExpand }: {
+  graph: HwGraph;
+  sel: FlowSel;
+  path: Set<string>;
+  expand: string[];
+  onChange: (s: FlowSel) => void;
+  onExpand: (groupId: string) => void;
+}) {
+  const order = (n: HwNode) => [n.path.join('/'), n.position.y, n.position.x] as const;
+  const nodes = graph.nodes
+    .filter((n) => startable(n))
+    .sort((a, b) => {
+      const x = order(a);
+      const y = order(b);
+      return x[0].localeCompare(y[0]) || x[1] - y[1] || x[2] - y[2];
+    });
   const label = (n: HwNode) => (n.kind === 'funnel' ? 'Funnel' : n.name);
   return (
     <ul class="node-list">
@@ -78,28 +118,48 @@ function NodeList({ graph, sel, path, onChange }: { graph: HwGraph; sel: FlowSel
         const ex = sel.excluded.includes(n.id);
         const isStart = sel.start === n.id;
         const isEnd = sel.ends.includes(n.id);
+        const port = n.kind === 'input-port';
         return (
-          <li key={n.id} class={(path.has(n.id) ? 'in' : 'off') + (ex ? ' ex' : '')}>
+          <li key={n.id} class={(path.has(n.id) ? 'in' : 'off') + (ex ? ' ex' : '')} style={{ paddingLeft: `${4 + n.path.length * 14}px` }}>
             <input
               type="checkbox"
               checked={!ex}
-              disabled={isStart}
+              disabled={isStart || port}
               title={ex ? 'Escluso: il test non ci passa' : 'Incluso (se raggiungibile dall\'inizio)'}
               onChange={() => onChange(applyTool(sel, 'exclude', n.id))}
             />
             <span class="grow nm" title={n.type ? shortType(n.type) : n.kind}>
+              {n.path.length > 0 && <span class="muted">{n.path[n.path.length - 1]} / </span>}
               {label(n)}
               {n.kind === 'group' && <span class="muted"> (gruppo)</span>}
+              {port && <span class="muted"> (porta d'ingresso)</span>}
             </span>
-            <button class={'role-btn' + (isStart ? ' on' : '')} title="Il test parte da qui" disabled={n.kind === 'group'} onClick={() => onChange(applyTool(sel, 'start', n.id))}>
+            {n.kind === 'group' && (
+              <button class="role-btn" title="Apri il gruppo: i suoi componenti si possono provare uno per uno" onClick={() => onExpand(n.id)}>
+                ⊞
+              </button>
+            )}
+            <button class={'role-btn' + (isStart ? ' on' : '')} title="Il test parte da qui" onClick={() => onChange(applyTool(sel, 'start', n.id))}>
               ▶
             </button>
-            <button class={'role-btn' + (isEnd ? ' on' : '')} title="Il test si ferma dopo questo" onClick={() => onChange(applyTool(sel, 'end', n.id))}>
-              ■
-            </button>
+            {!port && (
+              <button class={'role-btn' + (isEnd ? ' on' : '')} title="Il test si ferma dopo questo" onClick={() => onChange(applyTool(sel, 'end', n.id))}>
+                ■
+              </button>
+            )}
           </li>
         );
       })}
+      {expand.length > 0 && (
+        <li class="muted">
+          Gruppi aperti: {expand.length}.{' '}
+          {expand.map((id) => (
+            <button key={id} class="btn small" title="Richiudi il gruppo" onClick={() => onExpand(id)}>
+              ⊟ {graph.nodes.find((n) => n.path.length && n.groupId === id)?.path.slice(-1)[0] ?? 'gruppo'}
+            </button>
+          ))}
+        </li>
+      )}
     </ul>
   );
 }
@@ -107,7 +167,7 @@ function NodeList({ graph, sel, path, onChange }: { graph: HwGraph; sel: FlowSel
 export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; adapter: UiAdapter; info: NiFiInfo; onClose: () => void }) {
   const [mode, setMode] = useState<Mode>('single');
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [graph, setGraph] = useState<HwGraph | null>(null);
+  const [snap, setSnap] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [tests, setTests] = useState<Record<string, HwTest>>({});
@@ -131,14 +191,15 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
       snap.components = snap.components.filter((c) => !temp.has(c.id));
       for (const id of temp) delete snap.children[id];
       snap.connections = snap.connections.filter((c) => !temp.has(c.source.groupId) && !temp.has(c.destination.groupId));
-      const g = graphOf(snap, cat);
+      const g = graphOf(snap, cat, []);
       setCatalog(cat);
-      setGraph(g);
+      setSnap(snap);
       setLeftovers(await leftoverGroups(api, groupId));
       const sel = await adapter.selection();
       const picked = sel.find((s) => s.kind === 'processor' && g.nodes.some((n) => n.id === s.id))?.id;
+      if (picked) setMode((m) => (m === 'suite' ? 'single' : m));
       setCanvasPick(picked);
-      setProc((cur) => picked ?? (cur && g.nodes.some((n) => n.id === cur) ? cur : undefined));
+      setProc((cur) => picked ?? cur);
     } catch (e) {
       setLoadError((e as Error).message);
     } finally {
@@ -150,19 +211,34 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     load();
   }, []);
 
-  const key = mode === 'single' ? (proc ? `s:${proc}` : undefined) : graph ? `f:${graph.groupId}` : undefined;
-  const fresh = (): HwTest => ({ ...defaultTest(), sel: mode === 'flow' ? { ...NO_SEL, start: canvasPick } : undefined });
+  // Sottogruppi aperti: salvati con il test del tratto del gruppo, valgono anche per SINGLE.
+  const flowKey = snap ? `f:${snap.groupId}` : undefined;
+  const expand = (flowKey && tests[flowKey]?.expand) || [];
+  const graph = useMemo(() => (snap && catalog ? graphOf(snap, catalog, expand) : null), [snap, catalog, expand.join()]);
+  const key = mode === 'single' ? (proc && graph?.nodes.some((n) => n.id === proc) ? `s:${proc}` : undefined) : mode === 'flow' ? flowKey : undefined;
+  const fresh = (): HwTest => ({ ...defaultTest(getSettings().defaultTimeoutSec), sel: mode === 'flow' ? { ...NO_SEL, start: canvasPick } : undefined });
   const test = key ? (tests[key] ?? fresh()) : undefined;
-  const update = (fn: (t: HwTest) => void) => {
-    if (!key) return;
+  const updateKey = (k: string, fn: (t: HwTest) => void, base: () => HwTest = fresh) =>
     setTests((prev) => {
-      const t = structuredClone(prev[key] ?? fresh());
+      const t = structuredClone(prev[k] ?? base());
       fn(t);
-      const next = { ...prev, [key]: t };
+      const next = { ...prev, [k]: t };
       saveHighwayTests(next);
       return next;
     });
-  };
+  const update = (fn: (t: HwTest) => void) => key && updateKey(key, fn);
+  const toggleExpand = (groupId: string) =>
+    flowKey &&
+    updateKey(
+      flowKey,
+      (t) => {
+        const cur = t.expand ?? [];
+        // Chiudere un gruppo chiude anche quelli aperti dentro di lui.
+        const inside = new Set(graph?.nodes.filter((n) => n.groupId === groupId && n.kind === 'group').map((n) => n.id));
+        t.expand = cur.includes(groupId) ? cur.filter((x) => x !== groupId && !inside.has(x)) : [...cur, groupId];
+      },
+      () => ({ ...defaultTest(getSettings().defaultTimeoutSec), sel: { ...NO_SEL } }),
+    );
 
   const sel = test?.sel ?? NO_SEL;
   const included = useMemo(
@@ -187,16 +263,62 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
   }, [nodes, result]);
 
   const run = async () => {
-    if (!plan || 'error' in plan || !catalog || !key || !graph) return;
+    if (!plan || 'error' in plan || !catalog || !key || !graph || !test) return;
     const k = key;
     cancel.current = { cancelled: false };
     setRunning('Avvio…');
     setTab('results');
     const res = await runHighway(api, catalog, plan, setRunning, cancel.current);
     setResults((r) => ({ ...r, [k]: res }));
+    updateKey(k, (t) => {
+      t.lastRun = Date.now();
+      t.lastOk = passed(t, res);
+    });
     setRunning(null);
     await adapter.refreshCanvas();
     setLeftovers(await leftoverGroups(api, graph.groupId).catch(() => []));
+  };
+
+  const [suite, setSuite] = useState<SuiteRow[]>([]);
+  const runSuite = async (keys: string[]) => {
+    if (!graph || !catalog) return;
+    cancel.current = { cancelled: false };
+    const rows: SuiteRow[] = keys.map((k) => ({ key: k, state: 'waiting' }));
+    setSuite(rows.map((r) => ({ ...r })));
+    for (const [i, k] of keys.entries()) {
+      if (cancel.current.cancelled) break;
+      const t = tests[k];
+      const entry = suiteOf(graph, tests).find((e) => e.key === k);
+      if (!t || !entry) continue;
+      rows[i] = { key: k, state: 'running' };
+      setSuite(rows.map((r) => ({ ...r })));
+      const p = planRun(graph, t, entry.single);
+      if ('error' in p) {
+        rows[i] = { key: k, state: 'error', detail: p.error };
+        setSuite(rows.map((r) => ({ ...r })));
+        continue;
+      }
+      setRunning(`Suite ${i + 1}/${keys.length}: ${entry.label}`);
+      const res = await runHighway(api, catalog, p, (m) => setRunning(`Suite ${i + 1}/${keys.length}: ${m}`), cancel.current);
+      const ok = passed(t, res);
+      setResults((r) => ({ ...r, [k]: res }));
+      updateKey(k, (x) => {
+        x.lastRun = Date.now();
+        x.lastOk = ok;
+      });
+      rows[i] = { key: k, state: res.error ? 'error' : ok ? 'ok' : 'ko', detail: res.error, res };
+      setSuite(rows.map((r) => ({ ...r })));
+    }
+    setRunning(null);
+    await adapter.refreshCanvas();
+    setLeftovers(await leftoverGroups(api, graph.groupId).catch(() => []));
+  };
+  const openTest = (k: string) => {
+    if (k.startsWith('s:')) {
+      setProc(k.slice(2));
+      setMode('single');
+    } else setMode('flow');
+    setTab('results');
   };
 
   const removeGroups = async (ids: string[]) => {
@@ -210,6 +332,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
   const tabs: { id: Tab; label: string }[] = [
     ...(mode === 'flow' ? [{ id: 'path' as Tab, label: 'Percorso' }] : []),
     { id: 'input', label: 'Ingresso' },
+    ...(mode === 'single' ? [{ id: 'props' as Tab, label: test?.props ? `Proprietà (${Object.keys(test.props).length})` : 'Proprietà' }] : []),
     { id: 'expect', label: 'Output atteso' },
     { id: 'results', label: 'Risultati' },
   ];
@@ -217,14 +340,15 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     setMode(m);
     setTab(m === 'flow' ? 'path' : 'input');
   };
+  const suiteEntries = graph ? suiteOf(graph, tests) : [];
 
   return (
     <>
       <Header title="Highway" svg={HIGHWAY_SVG} info={info} adapter={adapter} onClose={onClose}>
         <div class="steps">
-          {(['flow', 'single'] as Mode[]).map((m) => (
+          {(['flow', 'single', 'suite'] as Mode[]).map((m) => (
             <button key={m} class={'step' + (mode === m ? ' on' : '')} onClick={() => switchMode(m)}>
-              {m === 'flow' ? 'FLOW' : 'SINGLE'}
+              {m === 'flow' ? 'FLOW' : m === 'single' ? 'SINGLE' : 'SUITE'}
             </button>
           ))}
         </div>
@@ -249,6 +373,18 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
           </div>
         ) : !graph || !catalog ? (
           <div class="placeholder">Lettura del process group aperto…</div>
+        ) : mode === 'suite' ? (
+          <SuitePanel
+            graph={graph}
+            entries={suiteEntries}
+            tests={tests}
+            rows={suite}
+            running={!!running}
+            onRun={runSuite}
+            onOpen={openTest}
+            onReload={load}
+            loading={loading}
+          />
         ) : (
           <div class="hw">
             <aside class="hw-side">
@@ -261,13 +397,13 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
                 </button>
               </div>
               {mode === 'single' ? (
-                <ProcList graph={graph} current={proc} onPick={setProc} />
+                <ProcList graph={graph} current={proc} tests={tests} onPick={setProc} />
               ) : (
                 <>
                   <p class="muted">
                     Spunta i componenti da attraversare, ▶ per l'inizio, ■ per le fini. {included.size ? `Nel tratto: ${included.size} · uscite: ${exits.length}.` : ''}
                   </p>
-                  <NodeList graph={graph} sel={sel} path={included} onChange={(s) => update((t) => (t.sel = s))} />
+                  <NodeList graph={graph} sel={sel} path={included} expand={expand} onExpand={toggleExpand} onChange={(s) => update((t) => (t.sel = s))} />
                 </>
               )}
             </aside>
@@ -299,6 +435,8 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
                   />
                 ) : tab === 'input' ? (
                   <InputEditor test={test} update={update} start={start} incoming={start ? graph.edges.filter((e) => e.to === start.id) : []} api={api} flow={mode === 'flow'} />
+                ) : tab === 'props' && start ? (
+                  <PropsEditor node={start} test={test} update={update} catalog={catalog} api={api} adapter={adapter} onSaved={load} />
                 ) : tab === 'expect' ? (
                   <ExpectEditor test={test} update={update} exits={exits} suggestions={suggestions} />
                 ) : (
@@ -321,7 +459,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
         )}
         <div class="footer">
           <div class="warnings">
-            {planError && <div>{planError}</div>}
+            {planError && mode !== 'suite' && <div>{planError}</div>}
             {consumers.length > 0 && <div>{consumers.map((n) => n.name).join(', ')}: legge o consuma dati veri (es. file, topic, tabelle).</div>}
             {writers.length > 0 && <div>{writers.map((n) => n.name).join(', ')}: scrive davvero su sistemi esterni anche durante il test.</div>}
           </div>
@@ -330,7 +468,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
               <input type="checkbox" checked={ack} onChange={() => setAck(!ack)} /> Ho capito
             </label>
           )}
-          {test && (
+          {test && mode !== 'suite' && (
             <>
               <label class="row muted" title="Oltre questo tempo il test si ferma comunque">
                 max
@@ -346,7 +484,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
             <button class="btn" onClick={() => (cancel.current.cancelled = true)}>
               Interrompi
             </button>
-          ) : (
+          ) : mode === 'suite' ? null : (
             <button class="btn primary" disabled={!!planError || !plan || (writers.length > 0 && !ack)} onClick={run}>
               ▶ Esegui test
             </button>

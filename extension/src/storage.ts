@@ -1,6 +1,6 @@
 // Bozze salvate in chrome.storage.local, una per istanza NiFi (origin).
 
-import type { HwTest } from './model/highway.ts';
+import { persistableTests, type HwTest } from './model/highway.ts';
 import { migrateDraft, type StructureDraft } from './model/structure.ts';
 
 const key = () => `stranifi:draft:${location.origin}`;
@@ -38,6 +38,6 @@ let hwTimer: ReturnType<typeof setTimeout> | undefined;
 export function saveHighwayTests(tests: Record<string, HwTest>) {
   clearTimeout(hwTimer);
   hwTimer = setTimeout(() => {
-    chrome.storage.local.set({ [hwKey()]: tests }).catch(() => {});
+    chrome.storage.local.set({ [hwKey()]: persistableTests(tests) }).catch(() => {});
   }, 300);
 }

@@ -8,8 +8,10 @@ import type { Catalog } from '../nifi/catalog.ts';
 import { dropQueue, flowFileAttributes, flowFileContent, listQueue } from '../nifi/queues.ts';
 import type { Position } from '../nifi/types.ts';
 import {
+  decoderProps,
   exitsOf,
   generatorProps,
+  testable,
   internalEdges,
   pathOf,
   type ExitDef,
@@ -31,10 +33,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export interface RunPlan {
   groupId: string;
   label: string;
+  /** Componenti da copiare (le porte del gruppo aperto non si copiano). */
   nodes: HwNode[];
   edges: HwEdge[];
   exits: ExitDef[];
   start: HwNode;
+  /** Dove entrano i campioni: componenti del tratto (per un sottogruppo, con la porta d'ingresso). */
+  entries: { nodeId: string; port?: string }[];
   /** Vuoto: l'inizio genera da solo i flowfile. */
   samples: Sample[];
   sourceRuns: number;
@@ -43,6 +48,8 @@ export interface RunPlan {
   timeoutMs: number;
   keep: boolean;
   origin: Position;
+  /** Property cambiate solo per il test, sul processor di partenza. */
+  props?: Record<string, string | null>;
 }
 
 /** Tratto da provare: un processor solo (SINGLE) o un percorso (FLOW). */
@@ -52,24 +59,38 @@ export function planRun(g: HwGraph, test: HwTest, single?: string): RunPlan | { 
   const included = pathOf(g, sel);
   const start = g.nodes.find((n) => n.id === sel.start);
   if (!start || !included.size) return { error: 'Il punto di partenza non è più nel gruppo.' };
-  if (start.kind === 'group') return { error: 'Il test non può partire da un process group: scegli il primo processor al suo interno.' };
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
-  const nodes = [...included].map((id) => byId.get(id)!); // in ordine di percorso
+  const nodes = [...included].map((id) => byId.get(id)!).filter(testable); // in ordine di percorso
+  const edges = internalEdges(g, included).filter((e) => byId.get(e.from) && testable(byId.get(e.from)!));
   const exits = exitsOf(g, included);
   const useSamples = !start.source;
   const samples = useSamples ? test.samples.filter((s) => s.copies > 0) : [];
   if (useSamples && !samples.length) return { error: 'Aggiungi almeno un flowfile di esempio in ingresso.' };
+  if (samples.some((s) => s.dropped && !s.content)) return { error: 'Un esempio caricato da file non è stato salvato (troppo grande): ricaricalo.' };
   if (start.kind === 'funnel' && !useSamples) return { error: 'Un funnel non genera flowfile: servono degli esempi.' };
+  let entries: RunPlan['entries'];
+  if (start.kind === 'group') {
+    const port = test.startPort && start.inPorts?.includes(test.startPort) ? test.startPort : start.inPorts?.[0];
+    if (!port) return { error: `Il process group "${start.name}" non ha porte d'ingresso: aprilo e scegli un componente al suo interno.` };
+    entries = [{ nodeId: start.id, port }];
+  } else if (start.kind === 'input-port') {
+    entries = g.edges.filter((e) => e.from === start.id && e.to && included.has(e.to)).map((e) => ({ nodeId: e.to, port: e.toPort }));
+    if (!entries.length) return { error: `La porta "${start.name}" non porta a niente nel tratto.` };
+  } else entries = [{ nodeId: start.id }];
+  if (!nodes.length) return { error: 'Nel tratto non c\'è niente da provare.' };
   // Il gruppo temporaneo va sotto tutto ciò che c'è nel gruppo, per non coprire niente sul canvas.
-  const maxY = Math.max(0, ...g.nodes.map((n) => n.position.y));
-  const minX = Math.min(...g.nodes.map((n) => n.position.x), 0);
+  const top = g.nodes.filter((n) => n.groupId === g.groupId);
+  const maxY = Math.max(0, ...top.map((n) => n.position.y));
+  const minX = Math.min(...top.map((n) => n.position.x), 0);
+  const props = single && test.props && Object.keys(test.props).length ? test.props : undefined;
   return {
     groupId: g.groupId,
     label: single ? start.name : `${start.name} → ${nodes.length} componenti`,
     nodes,
-    edges: internalEdges(g, included),
+    edges,
     exits,
     start,
+    entries,
     samples,
     sourceRuns: Math.max(1, Math.floor(test.sourceRuns || 1)),
     minOut: test.minOut,
@@ -77,6 +98,7 @@ export function planRun(g: HwGraph, test: HwTest, single?: string): RunPlan | { 
     timeoutMs: Math.max(5, test.timeoutSec || 30) * 1000,
     keep: test.keep,
     origin: { x: minX, y: maxY + 400 },
+    props,
   };
 }
 
@@ -194,6 +216,13 @@ function mapCopies(nodes: HwNode[], flow: any): Map<string, string> {
   return map;
 }
 
+function decoderType(catalog: Catalog) {
+  const list = catalog.processors.filter((p) => p.shortName === 'EncodeContent' && p.type.startsWith('org.apache.nifi.'));
+  const def = list[list.length - 1];
+  if (!def) throw new Error('EncodeContent non è disponibile in questo NiFi: servirebbe per i campioni binari.');
+  return def;
+}
+
 function generatorType(catalog: Catalog) {
   const list = catalog.processors.filter((p) => p.shortName === 'GenerateFlowFile' && p.type.startsWith('org.apache.nifi.'));
   const def = list[list.length - 1];
@@ -219,24 +248,69 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
     const temp = tempId;
     const ep = (id: string, type: string, groupId = temp) => ({ id, groupId, type });
 
-    // 2. copia dei componenti (snippet: porta con sé property sensibili, regole avanzate, connessioni interne)
+    // 2. copia dei componenti, un process group alla volta (snippet: porta con sé property sensibili, regole
+    // avanzate, connessioni interne). I componenti dei sottogruppi aperti finiscono tutti nel gruppo di test.
     progress('Copio i componenti da provare…');
-    const ids = (k: HwNode['kind']) => plan.nodes.filter((n) => n.kind === k).map((n) => n.id);
-    const sn = await api.post('/snippets', {
-      snippet: {
-        parentGroupId: plan.groupId,
-        processors: rec(ids('processor'), api),
-        funnels: rec(ids('funnel'), api),
-        processGroups: rec(ids('group'), api),
-        connections: rec(
-          plan.edges.map((e) => e.id),
-          api,
-        ),
-      },
-    });
-    const inst = await api.post(`/process-groups/${temp}/snippet-instance`, { snippetId: sn.snippet.id, originX: 0, originY: 0 });
-    const copy = mapCopies(plan.nodes, inst.flow);
-    const copyY = Math.max(0, ...[...(inst.flow.processors ?? []), ...(inst.flow.processGroups ?? []), ...(inst.flow.funnels ?? [])].map((e: any) => e.component.position.y));
+    const copy = new Map<string, string>();
+    const levels = [...new Set(plan.nodes.map((n) => n.groupId))];
+    let copyY = 0;
+    for (const [i, level] of levels.entries()) {
+      const mine = plan.nodes.filter((n) => n.groupId === level);
+      const ids = (k: HwNode['kind']) => mine.filter((n) => n.kind === k).map((n) => n.id);
+      const own = new Set(mine.map((n) => n.id));
+      const sn = await api.post('/snippets', {
+        snippet: {
+          parentGroupId: level,
+          processors: rec(ids('processor'), api),
+          funnels: rec(ids('funnel'), api),
+          processGroups: rec(ids('group'), api),
+          connections: rec(
+            plan.edges.filter((e) => !e.virtual && own.has(e.from) && own.has(e.to)).map((e) => e.id),
+            api,
+          ),
+        },
+      });
+      const inst = await api.post(`/process-groups/${temp}/snippet-instance`, { snippetId: sn.snippet.id, originX: i * 2400, originY: 0 });
+      for (const [k, v] of mapCopies(mine, inst.flow)) copy.set(k, v);
+      copyY = Math.max(copyY, ...[...(inst.flow.processors ?? []), ...(inst.flow.processGroups ?? []), ...(inst.flow.funnels ?? [])].map((e: any) => e.component.position.y));
+    }
+    // Porte dentro le copie dei sottogruppi (chiusi), per nome.
+    const portCache = new Map<string, any>();
+    const portOf = async (groupCopy: string, name: string | undefined, dir: 'inputPorts' | 'outputPorts', what: string) => {
+      if (!portCache.has(groupCopy)) portCache.set(groupCopy, (await api.get(`/flow/process-groups/${groupCopy}`)).processGroupFlow.flow);
+      const list = portCache.get(groupCopy)[dir] ?? [];
+      const port = list.find((p: any) => p.component.name === name) ?? (name === undefined ? list[0] : undefined);
+      if (!port) throw new Error(`Porta "${name ?? '?'}" non trovata nella copia di "${what}".`);
+      return ep(port.id, dir === 'inputPorts' ? 'INPUT_PORT' : 'OUTPUT_PORT', groupCopy);
+    };
+    const byId = new Map(plan.nodes.map((n) => [n.id, n]));
+    const sourceOf = async (nodeId: string, port?: string) => {
+      const n = byId.get(nodeId)!;
+      const id = copy.get(nodeId)!;
+      if (n.kind === 'processor') return ep(id, 'PROCESSOR');
+      if (n.kind === 'funnel') return ep(id, 'FUNNEL');
+      return portOf(id, port, 'outputPorts', n.name);
+    };
+    const destOf = async (nodeId: string, port?: string) => {
+      const n = byId.get(nodeId)!;
+      const id = copy.get(nodeId)!;
+      if (n.kind === 'processor') return ep(id, 'PROCESSOR');
+      if (n.kind === 'funnel') return ep(id, 'FUNNEL');
+      return portOf(id, port, 'inputPorts', n.name);
+    };
+    // Connessioni che passavano dalle porte di un sottogruppo aperto: ricreate direttamente.
+    for (const e of plan.edges.filter((x) => x.virtual)) {
+      const from = byId.get(e.from)!;
+      await api.post(`/process-groups/${temp}/connections`, {
+        revision: api.revision(),
+        component: {
+          source: await sourceOf(e.from, e.fromPort),
+          destination: await destOf(e.to, e.toPort),
+          selectedRelationships: from.kind === 'processor' ? e.rels : [],
+          backPressureObjectThreshold: 100000,
+        },
+      });
+    }
 
     // 3. i processor copiati partono subito (niente CRON o attese lunghe) e non terminano più niente: ogni uscita è catturata
     const terminated = new Map<string, string[]>();
@@ -248,6 +322,7 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
       const isSourceStart = n.id === plan.start.id && !plan.samples.length;
       const config: Record<string, unknown> = {};
       const drop = terminated.get(n.id) ?? [];
+      if (plan.props && n.id === plan.start.id) config.properties = plan.props;
       if (drop.length) config.autoTerminatedRelationships = (cur.component.config.autoTerminatedRelationships ?? []).filter((r: string) => !drop.includes(r));
       if (!isSourceStart && (cur.component.config.schedulingStrategy !== 'TIMER_DRIVEN' || cur.component.config.schedulingPeriod !== '0 sec')) {
         config.schedulingStrategy = 'TIMER_DRIVEN';
@@ -270,17 +345,7 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
         revision: api.revision(),
         component: { position: { x: i * 280, y: copyY + 360 } },
       });
-      const node = plan.nodes.find((n) => n.id === x.nodeId)!;
-      const src = copy.get(x.nodeId)!;
-      let source;
-      if (node.kind === 'processor') source = ep(src, 'PROCESSOR');
-      else if (node.kind === 'funnel') source = ep(src, 'FUNNEL');
-      else {
-        const inner = (await api.get(`/flow/process-groups/${src}`)).processGroupFlow.flow;
-        const port = (inner.outputPorts ?? []).find((p: any) => p.component.name === x.port);
-        if (!port) throw new Error(`Porta "${x.port}" non trovata nella copia di "${node.name}".`);
-        source = ep(port.id, 'OUTPUT_PORT', src);
-      }
+      const source = await sourceOf(x.nodeId, x.port);
       const conn = await api.post(`/process-groups/${temp}/connections`, {
         revision: api.revision(),
         component: {
@@ -294,12 +359,38 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
       captures.set(x.key, conn.id);
     }
 
-    // 5. un GenerateFlowFile per campione, collegato all'inizio
+    // 5. un GenerateFlowFile per campione, collegato all'inizio. I campioni binari passano da un EncodeContent
+    // che decodifica il base64.
     const gens: string[] = [];
+    const helpers: string[] = [];
     if (plan.samples.length) {
       progress('Preparo i flowfile di esempio…');
       const def = generatorType(catalog);
-      const target = copy.get(plan.start.id)!;
+      const targets = await Promise.all(plan.entries.map((x) => destOf(x.nodeId, x.port)));
+      const link = async (source: ReturnType<typeof ep>, rel: string) => {
+        for (const destination of targets)
+          await api.post(`/process-groups/${temp}/connections`, {
+            revision: api.revision(),
+            component: { source, destination, selectedRelationships: [rel], backPressureObjectThreshold: 100000 },
+          });
+      };
+      let decoder: string | undefined;
+      if (plan.samples.some((x) => x.encoding === 'base64')) {
+        const dec = decoderType(catalog);
+        const d = await api.post(`/process-groups/${temp}/processors`, {
+          revision: api.revision(),
+          component: {
+            type: dec.type,
+            bundle: dec.bundle,
+            name: 'Decodifica esempi binari',
+            position: { x: -480, y: plan.samples.length * 160 + 80 },
+            config: { properties: decoderProps(dec.propertyDescriptors), autoTerminatedRelationships: ['failure'] },
+          },
+        });
+        decoder = d.id as string;
+        helpers.push(decoder);
+        await link(ep(decoder, 'PROCESSOR'), 'success');
+      }
       for (const [i, sample] of plan.samples.entries()) {
         const gen = await api.post(`/process-groups/${temp}/processors`, {
           revision: api.revision(),
@@ -307,19 +398,16 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
             type: def.type,
             bundle: def.bundle,
             name: `Esempio ${i + 1}`,
-            position: { x: -480, y: i * 160 },
+            position: { x: -960, y: i * 160 },
             config: { properties: generatorProps(sample, i, def.propertyDescriptors), schedulingPeriod: '1 day' },
           },
         });
-        await api.post(`/process-groups/${temp}/connections`, {
-          revision: api.revision(),
-          component: {
-            source: ep(gen.id, 'PROCESSOR'),
-            destination: ep(target, plan.start.kind === 'funnel' ? 'FUNNEL' : 'PROCESSOR'),
-            selectedRelationships: ['success'],
-            backPressureObjectThreshold: 100000,
-          },
-        });
+        if (sample.encoding === 'base64')
+          await api.post(`/process-groups/${temp}/connections`, {
+            revision: api.revision(),
+            component: { source: ep(gen.id, 'PROCESSOR'), destination: ep(decoder!, 'PROCESSOR'), selectedRelationships: ['success'], backPressureObjectThreshold: 100000 },
+          });
+        else await link(ep(gen.id, 'PROCESSOR'), 'success');
         gens.push(gen.id);
       }
     }
@@ -349,6 +437,7 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
       if (n.kind === 'processor') await setRunStatus(api, id, 'RUNNING');
       else if (n.kind === 'group') await scheduleGroup(api, id, 'RUNNING');
     }
+    for (const h of helpers) await setRunStatus(api, h, 'RUNNING');
     const t1 = Date.now();
     progress('Invio i flowfile di esempio…');
     for (const g of gens) await setRunStatus(api, g, 'RUN_ONCE');

@@ -1,7 +1,7 @@
 // Code dei flowfile: elenco, dettagli, contenuto, svuotamento. Le richieste di NiFi sono asincrone:
 // si crea la richiesta, si aspetta che finisca, poi la si cancella.
 
-import { decodeContent } from '../model/highway.ts';
+import { decodeContent, toBase64 } from '../model/highway.ts';
 import type { NiFiApi } from './api.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -39,11 +39,18 @@ export async function flowFileAttributes(api: NiFiApi, connId: string, uuid: str
 
 export const MAX_CONTENT = 1024 * 1024;
 
-export async function flowFileContent(api: NiFiApi, connId: string, uuid: string, size: number): Promise<{ content?: string; binary?: boolean; tooBig?: boolean }> {
+export async function flowFileContent(
+  api: NiFiApi,
+  connId: string,
+  uuid: string,
+  size: number,
+  max = MAX_CONTENT,
+): Promise<{ content?: string; binary?: boolean; tooBig?: boolean; base64?: string }> {
   if (size === 0) return { content: '' };
-  if (size > MAX_CONTENT) return { tooBig: true };
-  const d = decodeContent(await api.bytes(`/flowfile-queues/${connId}/flowfiles/${uuid}/content`));
-  return d.binary ? { binary: true } : { content: d.text };
+  if (size > max) return { tooBig: true };
+  const buf = await api.bytes(`/flowfile-queues/${connId}/flowfiles/${uuid}/content`);
+  const d = decodeContent(buf);
+  return d.binary ? { binary: true, base64: toBase64(new Uint8Array(buf)) } : { content: d.text };
 }
 
 export async function dropQueue(api: NiFiApi, connId: string): Promise<number> {

@@ -3,6 +3,7 @@
 import { render } from 'preact';
 import { createAdapter } from './adapters/adapter.ts';
 import { NiFiApi } from './nifi/api.ts';
+import { loadSettings } from './settings.ts';
 import { detectNiFi, type Detection } from './nifi/detect.ts';
 import { App, type DialogKind } from './ui/App.tsx';
 import { HIGHWAY_SVG, makeToolbarButton, X_SVG } from './ui/icons.tsx';
@@ -22,6 +23,7 @@ async function main() {
   }
   if (det.state !== 'ready') return;
 
+  await loadSettings();
   const info = det.info;
   const adapter = createAdapter(info, api);
   console.info(`[StraNiFi] NiFi ${info.version} → ${adapter.label}${adapter.supported ? '' : ' (sperimentale)'}`);

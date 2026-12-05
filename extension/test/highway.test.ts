@@ -13,7 +13,17 @@ import {
   prettyContent,
   riskOf,
   SAMPLE_ATTR,
+  decoderProps,
+  fromBase64,
+  MAX_SAVED_SAMPLE,
+  passed,
+  persistableTests,
+  propOverrides,
+  recentProcs,
+  sampleFromBytes,
+  suiteOf,
   type HwGraph,
+  type RunResult,
 } from '../src/model/highway.ts';
 import { planRun } from '../src/model/highway-run.ts';
 import type { CatalogLike, PropDesc } from '../src/nifi/catalog.ts';
@@ -195,4 +205,156 @@ test('rischi, contenuto binario, JSON indentato', () => {
   assert.equal(decodeContent(new Uint8Array([1, 0, 2]).buffer).binary, true);
   assert.equal(prettyContent('{"a":1}'), '{\n  "a": 1\n}');
   assert.equal(prettyContent('non json'), 'non json');
+});
+
+// Gruppo aperto "g" con una porta d'ingresso IN e un sottogruppo SUB:
+// IN → A → SUB(in) ; dentro SUB: in → B → C → out ; SUB(out) → D
+function nested(): Snapshot {
+  const sub: Snapshot = {
+    groupId: 'SUB',
+    name: 'Sotto',
+    components: [
+      { id: 'in', kind: 'input-port', name: 'in', position: { x: 0, y: 0 } },
+      proc('B', 'UpdateAttribute', ['success']),
+      proc('C', 'LogAttribute', ['success']),
+      { id: 'out', kind: 'output-port', name: 'out', position: { x: 0, y: 900 } },
+    ],
+    connections: [
+      { ...conn('s1', 'in', 'B', []), source: { id: 'in', groupId: 'SUB', type: 'INPUT_PORT' }, destination: { id: 'B', groupId: 'SUB', type: 'PROCESSOR' } },
+      { ...conn('s2', 'B', 'C', ['success']), source: { id: 'B', groupId: 'SUB', type: 'PROCESSOR' }, destination: { id: 'C', groupId: 'SUB', type: 'PROCESSOR' } },
+      { ...conn('s3', 'C', 'out', ['success']), source: { id: 'C', groupId: 'SUB', type: 'PROCESSOR' }, destination: { id: 'out', groupId: 'SUB', type: 'OUTPUT_PORT', name: 'out' } },
+    ],
+    children: {},
+  };
+  return {
+    groupId: 'g',
+    name: 'aperto',
+    components: [
+      { id: 'IN', kind: 'input-port', name: 'IN', position: { x: 0, y: 0 } },
+      proc('A', 'UpdateAttribute', ['success']),
+      { id: 'SUB', kind: 'group', name: 'Sotto', position: { x: 0, y: 400 } },
+      proc('D', 'LogAttribute', ['success'], ['success']),
+    ],
+    connections: [
+      { ...conn('g1', 'IN', 'A', []), source: { id: 'IN', groupId: 'g', type: 'INPUT_PORT' } },
+      { ...conn('g2', 'A', 'in', ['success'], 'INPUT_PORT', 'SUB') },
+      { ...conn('g3', 'out', 'D', []), source: { id: 'out', groupId: 'SUB', type: 'OUTPUT_PORT', name: 'out' } },
+    ],
+    children: { SUB: sub },
+  };
+}
+
+test('sottogruppi: chiusi sono un nodo solo, aperti le porte diventano un passaggio', () => {
+  const closed = graphOf(nested(), catalog);
+  assert.deepEqual(closed.nodes.map((n) => n.id).sort(), ['A', 'D', 'IN', 'SUB']);
+  assert.deepEqual(closed.nodes.find((n) => n.id === 'SUB')!.inPorts, ['in']);
+  const a2sub = closed.edges.find((e) => e.id === 'g2')!;
+  assert.equal(a2sub.to, 'SUB');
+  assert.equal(a2sub.toPort, 'in');
+
+  const open = graphOf(nested(), catalog, ['SUB']);
+  assert.deepEqual(open.nodes.map((n) => n.id).sort(), ['A', 'B', 'C', 'D', 'IN']);
+  const b = open.nodes.find((n) => n.id === 'B')!;
+  assert.equal(b.groupId, 'SUB');
+  assert.deepEqual(b.path, ['Sotto']);
+  assert.ok(b.view, 'posizione nel disegno spostata dentro il gruppo');
+  const ab = open.edges.find((e) => e.from === 'A')!;
+  assert.equal(ab.to, 'B');
+  assert.equal(ab.virtual, true);
+  assert.deepEqual(ab.rels, ['success']);
+  const cd = open.edges.find((e) => e.from === 'C')!;
+  assert.equal(cd.to, 'D');
+  assert.equal(cd.virtual, true);
+  assert.equal(open.edges.find((e) => e.from === 'B')!.virtual, undefined, 'connessione interna: si copia');
+
+  // tratto da A a C attraversando il gruppo aperto, D escluso: l'uscita è C|success
+  const path = pathOf(open, { start: 'A', ends: [], excluded: ['D'] });
+  assert.deepEqual([...path], ['A', 'B', 'C']);
+  assert.deepEqual(exitsOf(open, path).map((x) => x.key), ['C|success']);
+});
+
+test('inizio da un sottogruppo (porta scelta) o da una porta d\'ingresso del gruppo aperto', () => {
+  const g = graphOf(nested(), catalog);
+  const t = defaultTest();
+  t.samples = [{ content: 'x', attributes: [], copies: 1 }];
+  t.sel = { start: 'SUB', ends: [], excluded: [] };
+  const p1 = planRun(g, t);
+  assert.ok(!('error' in p1), JSON.stringify(p1));
+  if (!('error' in p1)) assert.deepEqual(p1.entries, [{ nodeId: 'SUB', port: 'in' }]);
+
+  t.sel = { start: 'IN', ends: [], excluded: [] };
+  const p2 = planRun(g, t);
+  assert.ok(!('error' in p2));
+  if (!('error' in p2)) {
+    assert.deepEqual(p2.entries, [{ nodeId: 'A', port: undefined }]);
+    assert.ok(!p2.nodes.some((n) => n.id === 'IN'), 'la porta non si copia');
+    assert.deepEqual(p2.nodes.map((n) => n.id), ['A', 'SUB', 'D']);
+  }
+
+  // dentro il gruppo aperto: copia su due livelli, connessioni attraverso le porte da ricreare
+  const open = graphOf(nested(), catalog, ['SUB']);
+  t.sel = { start: 'A', ends: ['C'], excluded: [] };
+  const p3 = planRun(open, t);
+  assert.ok(!('error' in p3));
+  if (!('error' in p3)) {
+    assert.deepEqual([...new Set(p3.nodes.map((n) => n.groupId))], ['g', 'SUB']);
+    assert.deepEqual(p3.edges.filter((e) => e.virtual).map((e) => `${e.from}>${e.to}`), ['A>B']);
+  }
+});
+
+test('campioni binari, salvataggio dei test, property cambiate per il test', () => {
+  const bin = sampleFromBytes(new Uint8Array([0, 1, 2, 255]), 'dati.bin');
+  assert.equal(bin.encoding, 'base64');
+  assert.deepEqual([...fromBase64(bin.content)], [0, 1, 2, 255]);
+  assert.deepEqual(bin.attributes, [{ name: 'filename', value: 'dati.bin' }]);
+  const txt = sampleFromBytes(new TextEncoder().encode('ciao ${x}'), 'a.txt');
+  assert.equal(txt.encoding, undefined);
+  assert.equal(txt.content, 'ciao ${x}');
+  // il base64 va nel generatore così com'è, il testo con l'EL neutralizzata
+  const descs: PropDesc[] = [{ name: 'generate-ff-custom-text', displayName: 'Custom Text', required: false, sensitive: false }];
+  assert.equal(generatorProps(bin, 0, descs)['generate-ff-custom-text'], bin.content);
+  assert.equal(generatorProps(txt, 0, descs)['generate-ff-custom-text'], 'ciao $${x}');
+  assert.equal(generatorProps(bin, 0, descs).filename, 'dati.bin');
+
+  const big = defaultTest();
+  big.samples = [{ content: 'x'.repeat(MAX_SAVED_SAMPLE + 1), attributes: [], copies: 1 }, { content: 'piccolo', attributes: [], copies: 1 }];
+  const saved = persistableTests({ k: big });
+  assert.equal(saved.k.samples[0].content, '');
+  assert.equal(saved.k.samples[0].dropped, true);
+  assert.equal(saved.k.samples[1].content, 'piccolo');
+  assert.equal(big.samples[0].content.length, MAX_SAVED_SAMPLE + 1, 'l\'originale non cambia');
+
+  assert.deepEqual(propOverrides({ a: '1', b: '2', s: '********', n: null }, { a: '1', b: '3', s: '********', c: 'nuova' }), { b: '3', c: 'nuova' });
+  assert.deepEqual(propOverrides({ a: '1' }, {}), { a: null });
+
+  const enc: PropDesc[] = [
+    { name: 'Mode', displayName: 'Mode', required: true, sensitive: false, allowableValues: [{ value: 'Encode' }, { value: 'Decode' }] },
+    { name: 'Encoding', displayName: 'Encoding', required: true, sensitive: false, allowableValues: [{ value: 'base64' }, { value: 'hex' }] },
+  ];
+  assert.deepEqual(decoderProps(enc), { Mode: 'Decode', Encoding: 'base64' });
+});
+
+test('suite e processor recenti', () => {
+  const g = flow();
+  const t = (lastRun?: number) => ({ ...defaultTest(), lastRun });
+  const tests = { 's:UA': t(100), 's:LOG': t(300), 's:PUT': t(), 'f:g': { ...t(), sel: { start: 'UA', ends: [], excluded: [] } }, 's:altro': t(999) };
+  assert.deepEqual(suiteOf(g, tests).map((e) => e.key), ['f:g', 's:LOG', 's:PUT', 's:UA']);
+  assert.deepEqual(recentProcs(g, tests, 5).map((n) => n.id), ['LOG', 'UA']);
+  assert.deepEqual(recentProcs(g, tests, 1).map((n) => n.id), ['LOG']);
+  assert.deepEqual(recentProcs(g, tests, 0), []);
+
+  const res = (count: number, error?: string): RunResult => ({
+    exits: [{ key: 'UA|success', label: 'UA', to: [], terminated: false, count, flowfiles: [] }],
+    stuck: [],
+    bulletins: [],
+    notes: [],
+    stop: 'done',
+    durationMs: 1,
+    samples: [],
+    error,
+  });
+  const exp = { ...defaultTest(), expect: { attrs: [], counts: { 'UA|success': { min: 2 } }, content: [], showContent: true } };
+  assert.equal(passed(exp, res(2)), true);
+  assert.equal(passed(exp, res(1)), false);
+  assert.equal(passed(exp, res(2, 'boom')), false);
 });

@@ -38,6 +38,11 @@ export const css = `
 .badge.exp { background: #b7791f; }
 .close { background: none; border: 0; color: #fff; font-size: 22px; width: 48px; cursor: pointer; }
 .close:hover { background: rgba(255,255,255,.12); }
+.close.gear { font-size: 18px; width: 40px; }
+.picker.settings { width: 520px; }
+.file-sample { border: 1px dashed var(--line); border-radius: 4px; padding: 8px 10px; background: #f7f9fa; }
+.settings-body { padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.settings-body .field input[type=number] { width: 90px; }
 .dlg-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* ---- layout Structure: canvas + barra laterale */
@@ -355,6 +360,21 @@ select.missing { border-color: #e2a39b; background: #fff7f6; }
 .hw { flex: 1; min-height: 0; display: flex; }
 .hw-side { width: 290px; flex: none; border-right: 1px solid var(--line); overflow: auto; padding: 12px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
 .hw-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hw.suite { flex-direction: column; }
+.hw.suite .hw-main { overflow: auto; padding: 14px 18px; }
+.suite-foot { padding: 8px 18px; border-top: 1px solid var(--line); gap: 12px; }
+.suite-table { width: 100%; border-collapse: collapse; }
+.suite-table th, .suite-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.suite-table tr.ok td:nth-child(4) { color: #2f7d32; }
+.suite-table tr.ko td:nth-child(4), .suite-table tr.error td:nth-child(4) { color: #b3261e; }
+.box.ok { border-color: #2f7d32; color: #2f7d32; }
+.box.error { border-color: #b3261e; color: #b3261e; }
+.list-head { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: default !important; background: none !important; padding-top: 8px !important; }
+.verdict-dot { font-weight: 600; }
+.verdict-dot.ok { color: #2f7d32; }
+.verdict-dot.ko { color: #b3261e; }
+.proc-list li.on .verdict-dot { color: #fff; }
+.hw-props { padding: 4px 0; }
 .hw-main .tabs { padding-top: 6px; align-items: center; }
 .hw-what { margin-left: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
 .hw-content { flex: 1; overflow: auto; padding: 16px 24px 40px; }

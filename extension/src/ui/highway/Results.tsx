@@ -44,10 +44,11 @@ function FlowFileCard({ ff, n, test, samples, onUseAsSample }: { ff: CapturedFlo
         <button
           class="btn small"
           title="Usa questo flowfile come esempio in ingresso"
-          disabled={ff.content === undefined}
+          disabled={ff.content === undefined && ff.base64 === undefined}
           onClick={() =>
             onUseAsSample({
-              content: ff.content ?? '',
+              content: ff.content ?? ff.base64 ?? '',
+              ...(ff.content === undefined ? { encoding: 'base64' as const, fileName: ff.attributes.filename, size: ff.size } : {}),
               attributes: Object.entries(ff.attributes)
                 .filter(([k]) => k !== 'uuid' && k !== SAMPLE_ATTR)
                 .map(([name, value]) => ({ name, value })),
@@ -111,7 +112,14 @@ function FlowFileCard({ ff, n, test, samples, onUseAsSample }: { ff: CapturedFlo
         (ff.tooBig ? (
           <div class="muted">Contenuto troppo grande per l'anteprima.</div>
         ) : ff.binary ? (
-          <div class="muted">Contenuto binario.</div>
+          <div class="muted row">
+            Contenuto binario.
+            {ff.base64 && (
+              <a class="btn small" download={ff.attributes.filename || `flowfile-${n}.bin`} href={`data:application/octet-stream;base64,${ff.base64}`}>
+                ⬇ Scarica
+              </a>
+            )}
+          </div>
         ) : text === '' ? (
           <div class="muted">Contenuto vuoto.</div>
         ) : (

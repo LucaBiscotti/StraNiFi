@@ -1,7 +1,19 @@
 // Ingresso del test: flowfile di esempio (contenuto + attributi), oppure esecuzioni di un processor sorgente.
 
-import { useState } from 'preact/hooks';
-import { emptySample, prettyContent, SAMPLE_ATTR, type HwEdge, type HwNode, type HwTest, type Sample } from '../../model/highway.ts';
+import { useRef, useState } from 'preact/hooks';
+import {
+  emptySample,
+  fromBase64,
+  MAX_SAMPLE,
+  prettyContent,
+  SAMPLE_ATTR,
+  sampleFromBytes,
+  sizeText,
+  type HwEdge,
+  type HwNode,
+  type HwTest,
+  type Sample,
+} from '../../model/highway.ts';
 import type { NiFiApi } from '../../nifi/api.ts';
 import { flowFileAttributes, flowFileContent, listQueue } from '../../nifi/queues.ts';
 
@@ -19,10 +31,27 @@ function SampleCard({ sample, index, onChange, onRemove }: { sample: Sample; ind
     onChange({ ...sample, attributes: [...sample.attributes, { name, value: '' }] });
     setNewAttr('');
   };
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [err, setErr] = useState('');
+  const load = async (f: File) => {
+    setErr('');
+    if (f.size > MAX_SAMPLE) return setErr(`File troppo grande (${sizeText(f.size)}): al massimo ${sizeText(MAX_SAMPLE)}.`);
+    const s = sampleFromBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+    onChange({ ...s, copies: sample.copies, attributes: [...sample.attributes.filter((a) => a.name !== 'filename'), ...s.attributes] });
+  };
+  const fromFile = sample.encoding === 'base64' || sample.dropped;
   return (
     <div class="sample">
       <div class="row">
         <b class="grow">Esempio {index + 1}</b>
+        <input type="file" ref={fileRef} style={{ display: 'none' }} onChange={(e) => {
+          const f = (e.target as HTMLInputElement).files?.[0];
+          if (f) load(f);
+          (e.target as HTMLInputElement).value = '';
+        }} />
+        <button class="btn small" title="Carica il contenuto da un file (anche binario)" onClick={() => fileRef.current?.click()}>
+          📂 File
+        </button>
         <label class="row muted">
           copie
           <input type="number" min={1} max={10000} value={sample.copies} onInput={(e) => onChange({ ...sample, copies: Math.max(1, num(e) ?? 1) })} />
@@ -36,7 +65,39 @@ function SampleCard({ sample, index, onChange, onRemove }: { sample: Sample; ind
           </button>
         )}
       </div>
-      <textarea class="mono" rows={6} placeholder="Contenuto del flowfile (JSON, CSV, testo…)" value={sample.content} onInput={(e) => onChange({ ...sample, content: val(e) })} />
+      {err && <div class="error">{err}</div>}
+      {fromFile ? (
+        <div class="file-sample row">
+          <span class="grow">
+            📄 <b>{sample.fileName ?? 'contenuto binario'}</b>
+            <span class="muted">
+              {' '}
+              · {sizeText(sample.size ?? (sample.encoding === 'base64' ? fromBase64(sample.content).length : sample.content.length))}
+              {sample.encoding === 'base64' ? ' · binario' : ''}
+            </span>
+            {sample.dropped && !sample.content && <div class="error">Troppo grande per essere salvato nel browser: ricarica il file.</div>}
+          </span>
+          {sample.encoding !== 'base64' && sample.content && (
+            <button class="btn small" title="Mostra e modifica il testo" onClick={() => onChange({ ...sample, dropped: undefined, fileName: undefined, size: undefined })}>
+              Modifica testo
+            </button>
+          )}
+          <button class="btn small" onClick={() => onChange({ ...emptySample(), copies: sample.copies, attributes: sample.attributes })}>
+            Svuota
+          </button>
+        </div>
+      ) : sample.content.length > 200_000 ? (
+        <div class="file-sample row">
+          <span class="grow">
+            Testo grande: <b>{sizeText(sample.content.length)}</b> <span class="muted">(non mostrato per non rallentare la pagina)</span>
+          </span>
+          <button class="btn small" onClick={() => onChange({ ...sample, content: '' })}>
+            Svuota
+          </button>
+        </div>
+      ) : (
+        <textarea class="mono" rows={6} placeholder="Contenuto del flowfile (JSON, CSV, testo…), oppure 📂 File" value={sample.content} onInput={(e) => onChange({ ...sample, content: val(e) })} />
+      )}
       <div class="attr-grid">
         {sample.attributes.map((a, i) => (
           <div class="attr-row" key={i}>
@@ -80,10 +141,11 @@ export function InputEditor({ test, update, start, incoming, api, flow }: {
       for (const e of queued) {
         for (const f of (await listQueue(api, e.id)).slice(0, 5 - picked.length)) {
           const { attributes, size } = await flowFileAttributes(api, e.id, f.uuid);
-          const c = await flowFileContent(api, e.id, f.uuid, size);
-          if (c.content === undefined) continue;
+          const c = await flowFileContent(api, e.id, f.uuid, size, MAX_SAMPLE);
+          if (c.content === undefined && c.base64 === undefined) continue;
           picked.push({
-            content: c.content,
+            content: c.content ?? c.base64!,
+            ...(c.base64 !== undefined ? { encoding: 'base64' as const, fileName: attributes.filename, size } : {}),
             attributes: Object.entries(attributes)
               .filter(([k]) => k !== 'uuid' && k !== SAMPLE_ATTR)
               .map(([name, value]) => ({ name, value })),
@@ -97,7 +159,7 @@ export function InputEditor({ test, update, start, incoming, api, flow }: {
         t.samples = [...kept, ...picked];
         if (!t.samples.length) t.samples = [emptySample()];
       });
-      setMsg(picked.length ? `Presi ${picked.length} flowfile dalla coda (restano in coda, non vengono toccati).` : 'Nessun flowfile di testo leggibile in coda.');
+      setMsg(picked.length ? `Presi ${picked.length} flowfile dalla coda (restano in coda, non vengono toccati).` : 'Nessun flowfile leggibile in coda (troppo grandi?).');
     } catch (e) {
       setMsg((e as Error).message);
     } finally {
@@ -119,6 +181,18 @@ export function InputEditor({ test, update, start, incoming, api, flow }: {
         </div>
       ) : (
         <>
+          {start.kind === 'group' && (start.inPorts?.length ?? 0) > 1 && (
+            <label class="field">
+              <span>Porta d'ingresso del gruppo</span>
+              <select value={test.startPort ?? start.inPorts![0]} onChange={(e) => update((t) => (t.startPort = val(e)))}>
+                {start.inPorts!.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <p class="muted" style={{ marginTop: 0 }}>
             Questi flowfile entrano in <b>{start.name}</b> al posto di quelli veri: niente prima di lui viene avviato. L'Expression Language funziona negli
             attributi, non nel contenuto.

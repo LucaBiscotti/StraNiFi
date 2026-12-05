@@ -2,7 +2,7 @@
 
 import { useState } from 'preact/hooks';
 import { DIM } from '../../model/compile.ts';
-import { testable, type FlowSel, type HwGraph, type HwNode } from '../../model/highway.ts';
+import { startable, type FlowSel, type HwGraph, type HwNode } from '../../model/highway.ts';
 import { shortType } from '../../nifi/types.ts';
 
 export type Tool = 'start' | 'end' | 'exclude';
@@ -33,6 +33,7 @@ export function FlowGraph({ graph, sel, path, exitNodes, onPick }: {
   const [tool, setTool] = useState<Tool>(sel.start ? 'exclude' : 'start');
   const nodes = graph.nodes;
   if (!nodes.length) return <div class="hint">Il process group aperto è vuoto.</div>;
+  const P = (n: HwNode) => n.view ?? n.position;
   const dim = (n: HwNode) => DIM[n.kind === 'group' ? 'group' : n.kind];
   let x0 = Infinity;
   let y0 = Infinity;
@@ -40,14 +41,14 @@ export function FlowGraph({ graph, sel, path, exitNodes, onPick }: {
   let y1 = -Infinity;
   for (const n of nodes) {
     const d = dim(n);
-    x0 = Math.min(x0, n.position.x);
-    y0 = Math.min(y0, n.position.y);
-    x1 = Math.max(x1, n.position.x + d.w);
-    y1 = Math.max(y1, n.position.y + d.h);
+    x0 = Math.min(x0, P(n).x);
+    y0 = Math.min(y0, P(n).y);
+    x1 = Math.max(x1, P(n).x + d.w);
+    y1 = Math.max(y1, P(n).y + d.h);
   }
   const pad = 60;
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const center = (n: HwNode) => ({ x: n.position.x + dim(n).w / 2, y: n.position.y + dim(n).h / 2 });
+  const center = (n: HwNode) => ({ x: P(n).x + dim(n).w / 2, y: P(n).y + dim(n).h / 2 });
   const excluded = new Set(sel.excluded);
   const ends = new Set(sel.ends);
   return (
@@ -97,15 +98,15 @@ export function FlowGraph({ graph, sel, path, exitNodes, onPick }: {
             n.id === sel.start ? 'start' : '',
             ends.has(n.id) ? 'end' : '',
             exitNodes.has(n.id) ? 'exit' : '',
-            testable(n) ? 'pick' : '',
+            startable(n) ? 'pick' : '',
           ].join(' ');
-          const pick = testable(n) ? () => onPick(tool, n.id) : undefined;
+          const pick = startable(n) ? () => onPick(tool, n.id) : undefined;
           if (n.kind === 'funnel')
             return (
               <g key={n.id} class={cls} onClick={pick}>
                 <title>Funnel</title>
-                <circle cx={n.position.x + d.w / 2} cy={n.position.y + d.h / 2} r={d.w / 2} />
-                {excluded.has(n.id) && <line x1={n.position.x} y1={n.position.y} x2={n.position.x + d.w} y2={n.position.y + d.h} class="strike" />}
+                <circle cx={P(n).x + d.w / 2} cy={P(n).y + d.h / 2} r={d.w / 2} />
+                {excluded.has(n.id) && <line x1={P(n).x} y1={P(n).y} x2={P(n).x + d.w} y2={P(n).y + d.h} class="strike" />}
               </g>
             );
           const label = n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name;
@@ -115,23 +116,23 @@ export function FlowGraph({ graph, sel, path, exitNodes, onPick }: {
                 {n.name}
                 {n.type ? ` (${shortType(n.type)})` : ''}
               </title>
-              <rect x={n.position.x} y={n.position.y} width={d.w} height={d.h} rx={10} />
-              <text x={n.position.x + d.w / 2} y={n.position.y + d.h / 2 + (n.type ? 0 : 14)} text-anchor="middle" class="t1">
+              <rect x={P(n).x} y={P(n).y} width={d.w} height={d.h} rx={10} />
+              <text x={P(n).x + d.w / 2} y={P(n).y + d.h / 2 + (n.type ? 0 : 14)} text-anchor="middle" class="t1">
                 {label}
               </text>
               {n.type && (
-                <text x={n.position.x + d.w / 2} y={n.position.y + d.h / 2 + 40} text-anchor="middle" class="t2">
+                <text x={P(n).x + d.w / 2} y={P(n).y + d.h / 2 + 40} text-anchor="middle" class="t2">
                   {shortType(n.type)}
                 </text>
               )}
-              {excluded.has(n.id) && <line x1={n.position.x} y1={n.position.y} x2={n.position.x + d.w} y2={n.position.y + d.h} class="strike" />}
+              {excluded.has(n.id) && <line x1={P(n).x} y1={P(n).y} x2={P(n).x + d.w} y2={P(n).y + d.h} class="strike" />}
               {n.id === sel.start && (
-                <text x={n.position.x + 14} y={n.position.y - 14} class="role">
+                <text x={P(n).x + 14} y={P(n).y - 14} class="role">
                   ▶ INIZIO
                 </text>
               )}
               {ends.has(n.id) && (
-                <text x={n.position.x + d.w - 14} y={n.position.y - 14} text-anchor="end" class="role">
+                <text x={P(n).x + d.w - 14} y={P(n).y - 14} text-anchor="end" class="role">
                   FINE ■
                 </text>
               )}

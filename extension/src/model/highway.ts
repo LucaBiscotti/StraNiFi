@@ -2,8 +2,8 @@
 // flowfile di esempio, output atteso e confronto con quello ottenuto.
 
 import type { CatalogLike, PropDesc } from '../nifi/catalog.ts';
-import type { Snapshot, SnapComponent } from '../nifi/snapshot.ts';
-import { shortType, type Position } from '../nifi/types.ts';
+import type { SnapConnection, SnapEndpoint, Snapshot, SnapComponent } from '../nifi/snapshot.ts';
+import { shortType, type Bundle, type Position } from '../nifi/types.ts';
 
 // ---------------------------------------------------------------- grafo
 
@@ -12,7 +12,15 @@ export interface HwNode {
   kind: SnapComponent['kind'];
   name: string;
   type?: string;
+  bundle?: Bundle;
+  /** Posizione vera su NiFi, nel suo process group. */
   position: Position;
+  /** Posizione nel disegno, se diversa (componenti di un sottogruppo aperto). */
+  view?: Position;
+  /** Process group che contiene il componente. */
+  groupId: string;
+  /** Sottogruppi aperti attraversati per arrivarci (vuoto = gruppo aperto sul canvas). */
+  path: string[];
   state?: string;
   /** Relationship del processor (tutte, anche quelle terminate). */
   rels: string[];
@@ -21,8 +29,12 @@ export interface HwNode {
   source: boolean;
   /** Nomi delle property dinamiche: spesso sono gli attributi che il processor scrive. */
   dynamicProps: string[];
+  /** Property attuali del processor (le sensibili mascherate). */
+  properties?: Record<string, string | null>;
   /** Per un sottogruppo: tipi dei processor che contiene (a ogni livello), se letti. */
   inner?: string[];
+  /** Per un sottogruppo: nomi delle porte di ingresso. */
+  inPorts?: string[];
 }
 
 export interface HwEdge {
@@ -34,6 +46,10 @@ export interface HwEdge {
   rels: string[];
   /** Porta d'uscita del sottogruppo da cui parte la connessione. */
   fromPort?: string;
+  /** Porta d'ingresso del sottogruppo in cui entra la connessione. */
+  toPort?: string;
+  /** Connessione che attraversa le porte di un sottogruppo aperto: nel test va ricreata, non copiata. */
+  virtual?: boolean;
   queued: number;
   bends: Position[];
 }
@@ -47,6 +63,8 @@ export interface HwGraph {
 
 /** Componenti che si possono copiare nel gruppo di test. */
 export const testable = (n: HwNode) => n.kind === 'processor' || n.kind === 'funnel' || n.kind === 'group';
+/** Da dove può partire un tratto: un componente copiabile o una porta d'ingresso del gruppo aperto. */
+export const startable = (n: HwNode) => testable(n) || n.kind === 'input-port';
 
 function innerTypes(snap: Snapshot): string[] {
   return [
@@ -55,49 +73,109 @@ function innerTypes(snap: Snapshot): string[] {
   ];
 }
 
-export function graphOf(snap: Snapshot, catalog?: CatalogLike): HwGraph {
-  const nodes: HwNode[] = snap.components.map((c) => {
-    if (c.kind !== 'processor') {
-      const child = c.kind === 'group' ? snap.children[c.id] : undefined;
-      const inner = child ? innerTypes(child) : undefined;
-      return { id: c.id, kind: c.kind, name: c.name, position: c.position, state: c.state, rels: [], autoTerminated: [], source: false, dynamicProps: [], inner };
+/**
+ * Grafo del process group. I sottogruppi in `expand` vengono aperti: i loro componenti entrano nel grafo e le loro
+ * porte diventano un passaggio (la connessione che entra nella porta prosegue fino ai componenti dentro).
+ */
+export function graphOf(snap: Snapshot, catalog?: CatalogLike, expand: string[] = []): HwGraph {
+  const open = new Set(expand);
+  const nodes: HwNode[] = [];
+  const conns: { c: SnapConnection; shift: Position }[] = [];
+  /** Porte dei sottogruppi aperti: non sono nodi, le connessioni le attraversano. */
+  const passPorts = new Set<string>();
+
+  const visit = (s: Snapshot, shift: Position, path: string[]) => {
+    for (const c of s.components) {
+      const view = { x: c.position.x + shift.x, y: c.position.y + shift.y };
+      const moved = shift.x || shift.y ? view : undefined;
+      if (c.kind === 'group' && open.has(c.id) && s.children[c.id]) {
+        const child = s.children[c.id];
+        const xs = child.components.map((k) => k.position.x);
+        const ys = child.components.map((k) => k.position.y);
+        const inner = { x: view.x - (xs.length ? Math.min(...xs) : 0), y: view.y - (ys.length ? Math.min(...ys) : 0) };
+        visit(child, inner, [...path, c.name]);
+        continue;
+      }
+      if ((c.kind === 'input-port' || c.kind === 'output-port') && path.length) {
+        passPorts.add(c.id);
+        continue;
+      }
+      const base = { id: c.id, kind: c.kind, name: c.name, position: c.position, view: moved, groupId: s.groupId, path, state: c.state };
+      if (c.kind !== 'processor') {
+        const child = c.kind === 'group' ? s.children[c.id] : undefined;
+        nodes.push({
+          ...base,
+          rels: [],
+          autoTerminated: [],
+          source: false,
+          dynamicProps: [],
+          inner: child ? innerTypes(child) : undefined,
+          inPorts: child ? child.components.filter((k) => k.kind === 'input-port').map((k) => k.name) : undefined,
+        });
+        continue;
+      }
+      const def = catalog?.processor({ type: c.type, bundle: c.bundle });
+      const known = new Set((def?.propertyDescriptors ?? []).map((d) => d.name));
+      nodes.push({
+        ...base,
+        type: c.type,
+        bundle: c.bundle,
+        rels: c.relationships.map((r) => r.name),
+        autoTerminated: c.relationships.filter((r) => r.autoTerminate).map((r) => r.name),
+        source: def?.inputRequirement === 'INPUT_FORBIDDEN',
+        dynamicProps: def ? Object.keys(c.properties).filter((k) => !known.has(k)) : [],
+        properties: c.properties,
+      });
     }
-    const def = catalog?.processor({ type: c.type, bundle: c.bundle });
-    const known = new Set((def?.propertyDescriptors ?? []).map((d) => d.name));
-    return {
-      id: c.id,
-      kind: 'processor',
-      name: c.name,
-      type: c.type,
-      position: c.position,
-      state: c.state,
-      rels: c.relationships.map((r) => r.name),
-      autoTerminated: c.relationships.filter((r) => r.autoTerminate).map((r) => r.name),
-      source: def?.inputRequirement === 'INPUT_FORBIDDEN',
-      dynamicProps: def ? Object.keys(c.properties).filter((k) => !known.has(k)) : [],
-    };
-  });
-  const ids = new Set(nodes.map((n) => n.id));
-  // Gli estremi dentro un sottogruppo (le sue porte) diventano il sottogruppo stesso.
-  const endpoint = (e: { id: string; groupId: string }) => (ids.has(e.id) ? e.id : ids.has(e.groupId) ? e.groupId : '');
+    for (const c of s.connections) conns.push({ c, shift });
+  };
+  visit(snap, { x: 0, y: 0 }, []);
+
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  /** Componente del grafo che fa da estremo: il componente stesso o il sottogruppo chiuso che contiene la porta. */
+  const endpoint = (e: SnapEndpoint) => (byId.has(e.id) ? e.id : byId.get(e.groupId)?.kind === 'group' ? e.groupId : '');
+  /** Destinazioni finali di una connessione, attraversando le porte dei sottogruppi aperti. */
+  const follow = (c: SnapConnection, seen: Set<string>): { to: string; toName: string; toPort?: string; via: string[] }[] => {
+    const d = c.destination;
+    if (!passPorts.has(d.id)) {
+      const to = endpoint(d);
+      return [{ to, toName: (to && byId.get(to)?.name) || d.name || '?', toPort: to && to !== d.id ? d.name : undefined, via: [] }];
+    }
+    if (seen.has(d.id)) return [];
+    seen.add(d.id);
+    const next = conns.filter((x) => x.c.source.id === d.id);
+    // Una porta d'uscita di un sottogruppo aperto che non porta da nessuna parte nel grafo: il flowfile esce dal tratto.
+    if (!next.length) return [{ to: '', toName: d.name || '?', via: [] }];
+    return next.flatMap((x) => follow(x.c, seen).map((r) => ({ ...r, via: [x.c.id, ...r.via] })));
+  };
+
   const edges: HwEdge[] = [];
-  for (const c of snap.connections) {
+  for (const { c, shift } of conns) {
+    if (passPorts.has(c.source.id)) continue; // si raggiunge passando dalla porta
     const from = endpoint(c.source);
     if (!from) continue;
-    const to = endpoint(c.destination);
-    edges.push({
-      id: c.id,
-      from,
-      to,
-      toName: (to && nodes.find((n) => n.id === to)?.name) || c.destination.name || '?',
-      rels: c.rels,
-      fromPort: from !== c.source.id ? c.source.name : undefined,
-      queued: c.queued,
-      bends: c.bends,
-    });
+    const fromPort = from !== c.source.id ? c.source.name : undefined;
+    for (const r of follow(c, new Set())) {
+      const virtual = r.via.length > 0;
+      edges.push({
+        id: virtual ? [c.id, ...r.via].join('>') : c.id,
+        from,
+        to: r.to,
+        toName: r.toName,
+        rels: c.rels,
+        fromPort,
+        toPort: r.toPort,
+        virtual: virtual || undefined,
+        queued: c.queued,
+        bends: virtual ? [] : c.bends.map((b) => ({ x: b.x + shift.x, y: b.y + shift.y })),
+      });
+    }
   }
   return { groupId: snap.groupId, name: snap.name, nodes, edges };
 }
+
+/** Sottogruppi che si possono aprire nel grafo (anche quelli dentro un sottogruppo già aperto). */
+export const expandable = (g: HwGraph) => g.nodes.filter((n) => n.kind === 'group');
 
 // ---------------------------------------------------------------- percorso
 
@@ -112,7 +190,7 @@ export function pathOf(g: HwGraph, sel: FlowSel): Set<string> {
   const out = new Set<string>();
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
   const start = sel.start && byId.get(sel.start);
-  if (!start || !testable(start)) return out;
+  if (!start || !(testable(start) || start.kind === 'input-port')) return out;
   const excluded = new Set(sel.excluded);
   const ends = new Set(sel.ends);
   const todo = [start.id];
@@ -155,7 +233,7 @@ export function exitsOf(g: HwGraph, included: Set<string>): ExitDef[] {
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
   for (const id of included) {
     const n = byId.get(id);
-    if (!n) continue;
+    if (!n || !testable(n)) continue;
     const mine = g.edges.filter((e) => e.from === n.id);
     if (n.kind === 'processor') {
       for (const rel of n.rels) {
@@ -221,10 +299,62 @@ export interface Attr {
 }
 
 export interface Sample {
+  /** Testo del flowfile, oppure i byte in base64 se `encoding` è 'base64'. */
   content: string;
   attributes: Attr[];
   /** Quante copie identiche generare. */
   copies: number;
+  /** Contenuto binario (o caricato da file): i byte sono in base64 e nel test vengono decodificati. */
+  encoding?: 'base64';
+  /** Nome del file da cui viene il contenuto. */
+  fileName?: string;
+  /** Dimensione in byte del contenuto vero. */
+  size?: number;
+  /** Il contenuto era troppo grande per essere salvato: va ricaricato. */
+  dropped?: boolean;
+}
+
+/** Oltre questa dimensione il contenuto di un campione non viene salvato nel browser (resta solo finché la finestra è aperta). */
+export const MAX_SAVED_SAMPLE = 512 * 1024;
+/** Dimensione massima di un campione (GenerateFlowFile lo tiene in una property). */
+export const MAX_SAMPLE = 8 * 1024 * 1024;
+
+/** Copia dei test da salvare: i contenuti troppo grandi vengono tolti (lo spazio del browser è limitato). */
+export function persistableTests(tests: Record<string, HwTest>): Record<string, HwTest> {
+  const out: Record<string, HwTest> = {};
+  for (const [k, t] of Object.entries(tests)) {
+    out[k] = t.samples.some((x) => x.content.length > MAX_SAVED_SAMPLE)
+      ? { ...t, samples: t.samples.map((x) => (x.content.length > MAX_SAVED_SAMPLE ? { ...x, content: '', dropped: true } : x)) }
+      : t;
+  }
+  return out;
+}
+
+export function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+export function fromBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Dimensione leggibile. */
+export function sizeText(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** Campione da un file o da byte qualsiasi: testo se è UTF-8 leggibile, altrimenti base64. */
+export function sampleFromBytes(bytes: Uint8Array, fileName?: string): Sample {
+  const d = decodeContent(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+  const base = { attributes: fileName ? [{ name: 'filename', value: fileName }] : [], copies: 1, fileName, size: bytes.length };
+  return d.binary || d.text === undefined ? { ...base, content: toBase64(bytes), encoding: 'base64' } : { ...base, content: d.text };
 }
 
 export const SAMPLE_ATTR = 'stranifi.sample';
@@ -238,7 +368,8 @@ export const escapeEL = (text: string) => text.replace(/\$\{/g, () => '$${');
 export function generatorProps(sample: Sample, index: number, descs: PropDesc[]): Record<string, string> {
   const name = (display: string, fallback: string) => descs.find((d) => d.displayName === display || d.name === display)?.name ?? fallback;
   const props: Record<string, string> = {
-    [name('Custom Text', 'generate-ff-custom-text')]: escapeEL(sample.content),
+    // Il base64 non contiene "${": niente da neutralizzare.
+    [name('Custom Text', 'generate-ff-custom-text')]: sample.encoding === 'base64' ? sample.content : escapeEL(sample.content),
     [name('Batch Size', 'Batch Size')]: String(Math.max(1, Math.floor(sample.copies || 1))),
     [name('Data Format', 'Data Format')]: 'Text',
     [name('File Size', 'File Size')]: '0B',
@@ -253,8 +384,30 @@ export function generatorProps(sample: Sample, index: number, descs: PropDesc[])
   return props;
 }
 
+/** Differenze tra le property di un processor e quelle modificate per il test (null = property tolta). */
+export function propOverrides(base: Record<string, string | null>, next: Record<string, string>): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  for (const k of new Set([...Object.keys(base), ...Object.keys(next)])) {
+    const a = base[k] ?? undefined;
+    const b = next[k];
+    if (a === b) continue;
+    out[k] = b ?? null;
+  }
+  return out;
+}
+
 /** Attributi che NiFi assegna da solo: non hanno senso come ingresso. */
 export const CORE_ATTRS = new Set(['uuid', 'path', 'filename']);
+
+/** Property di EncodeContent che decodifica il base64 di un campione binario (nomi cercati per etichetta). */
+export function decoderProps(descs: PropDesc[]): Record<string, string> {
+  const name = (display: string) => descs.find((d) => d.displayName === display || d.name === display)?.name ?? display;
+  const value = (display: string, wanted: string) => {
+    const d = descs.find((x) => x.displayName === display || x.name === display);
+    return d?.allowableValues?.find((a) => a.value.toLowerCase() === wanted || (a.displayName ?? '').toLowerCase() === wanted)?.value ?? wanted;
+  };
+  return { [name('Mode')]: value('Mode', 'decode'), [name('Encoding')]: value('Encoding', 'base64') };
+}
 
 // ---------------------------------------------------------------- output atteso
 
@@ -314,12 +467,22 @@ export interface HwTest {
   keep: boolean;
   expect: Expectations;
   sel?: FlowSel;
+  /** FLOW: sottogruppi aperti nel grafo (i loro componenti si possono provare uno per uno). */
+  expand?: string[];
+  /** Inizio da un sottogruppo: porta d'ingresso in cui entrano i campioni (vuoto = la prima). */
+  startPort?: string;
+  /** SINGLE: property cambiate solo per il test (null = tolta). */
+  props?: Record<string, string | null>;
+  /** Ultima esecuzione (ms): i processor provati di recente vanno in cima. */
+  lastRun?: number;
+  /** Ultimo esito: true = tutti i controlli passati. */
+  lastOk?: boolean;
 }
 
-export const defaultTest = (): HwTest => ({
+export const defaultTest = (timeoutSec = 30): HwTest => ({
   samples: [emptySample()],
   sourceRuns: 1,
-  timeoutSec: 30,
+  timeoutSec,
   keep: false,
   expect: { attrs: [], counts: {}, content: [], showContent: true },
 });
@@ -386,6 +549,8 @@ export interface CapturedFlowFile {
   attributes: Record<string, string>;
   /** Testo del contenuto (assente se binario o troppo grande). */
   content?: string;
+  /** Contenuto binario in base64 (se non troppo grande): si può scaricare o usare come esempio. */
+  base64?: string;
   binary?: boolean;
   tooBig?: boolean;
 }
@@ -519,4 +684,38 @@ export function decodeContent(buf: ArrayBuffer): { text?: string; binary: boolea
 /** Nomi di attributo da proporre: le property dinamiche dei processor provati. */
 export function suggestedAttrs(nodes: HwNode[]): string[] {
   return [...new Set(nodes.flatMap((n) => n.dynamicProps))].sort();
+}
+
+// ---------------------------------------------------------------- suite
+
+export interface SuiteEntry {
+  key: string;
+  label: string;
+  /** Processor provato da solo (SINGLE); assente per il tratto (FLOW). */
+  single?: string;
+}
+
+/** Test salvati che riguardano il process group aperto: il tratto (FLOW) e i processor provati da soli (SINGLE). */
+export function suiteOf(g: HwGraph, tests: Record<string, HwTest>): SuiteEntry[] {
+  const out: SuiteEntry[] = [];
+  const flow = tests[`f:${g.groupId}`];
+  const start = flow?.sel?.start && g.nodes.find((n) => n.id === flow.sel!.start);
+  if (start) out.push({ key: `f:${g.groupId}`, label: `Tratto da "${start.name}"` });
+  for (const n of [...g.nodes].sort((a, b) => a.name.localeCompare(b.name)))
+    if (n.kind === 'processor' && tests[`s:${n.id}`]) out.push({ key: `s:${n.id}`, label: [...n.path, n.name].join(' / '), single: n.id });
+  return out;
+}
+
+/** Esito complessivo di un test: nessun errore e nessun controllo fallito. */
+export function passed(test: Pick<HwTest, 'expect' | 'minOut'>, res: RunResult): boolean {
+  return !res.error && evaluate(test.expect, res, test).every((o) => o.ok !== false);
+}
+
+/** Processor provati di recente, dal più recente: al massimo n. */
+export function recentProcs(g: HwGraph, tests: Record<string, HwTest>, n: number): HwNode[] {
+  if (n <= 0) return [];
+  return g.nodes
+    .filter((x) => x.kind === 'processor' && tests[`s:${x.id}`]?.lastRun)
+    .sort((a, b) => tests[`s:${b.id}`].lastRun! - tests[`s:${a.id}`].lastRun!)
+    .slice(0, n);
 }

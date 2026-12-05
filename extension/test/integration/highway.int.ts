@@ -4,10 +4,10 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { attrDiff, defaultTest, evaluate, graphOf, type HwTest } from '../../src/model/highway.ts';
+import { attrDiff, defaultTest, evaluate, fromBase64, graphOf, sampleFromBytes, type HwTest } from '../../src/model/highway.ts';
 import { leftoverGroups, planRun, removeTestGroup, runHighway, type RunPlan } from '../../src/model/highway-run.ts';
 import { parseRuntimeManifest, type ProcDef } from '../../src/nifi/catalog.ts';
-import { fetchLevel } from '../../src/nifi/snapshot.ts';
+import { fetchSnapshot } from '../../src/nifi/snapshot.ts';
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const port = process.argv[2] ?? '9443';
@@ -127,11 +127,36 @@ const jDef = def('EvaluateJsonPath');
 const ejProps = (rt: string) => ({ [pn(jDef, 'Destination')]: 'flowfile-attribute', [pn(jDef, 'Return Type')]: rt, roles: "$['roles']", nome: '$.user.firstName' });
 const EJ_SCALAR = await proc('EvaluateJsonPath', 'Json scalar', 1200, ejProps('scalar'), ['matched', 'unmatched', 'failure']);
 const EJ_JSON = await proc('EvaluateJsonPath', 'Json json', 1200, ejProps('json'), ['matched', 'unmatched', 'failure'], 600);
+// Sottogruppo con porte: "Prima" → [Sotto: dentro → "Interno" → fuori] → "Dopo"
+const sub = (await api.post(`/process-groups/${gid}/process-groups`, { revision: api.revision(), component: { name: 'Sotto', position: { x: 1200, y: 1400 } } })).id as string;
+const PORT_IN = (await api.post(`/process-groups/${sub}/input-ports`, { revision: api.revision(), component: { name: 'dentro', position: { x: 0, y: 0 } } })).id as string;
+const PORT_OUT = (await api.post(`/process-groups/${sub}/output-ports`, { revision: api.revision(), component: { name: 'fuori', position: { x: 0, y: 400 } } })).id as string;
+const uDef = def('UpdateAttribute');
+const INNER = (
+  await api.post(`/process-groups/${sub}/processors`, {
+    revision: api.revision(),
+    component: { type: uDef.type, bundle: uDef.bundle, name: 'Interno', position: { x: 0, y: 200 }, config: { properties: { livello: '2' } } },
+  })
+).id as string;
+const subConn = async (src: any, dst: any, rels: string[] = []) =>
+  api.post(`/process-groups/${sub}/connections`, { revision: api.revision(), component: { source: src, destination: dst, selectedRelationships: rels } });
+await subConn({ id: PORT_IN, groupId: sub, type: 'INPUT_PORT' }, { id: INNER, groupId: sub, type: 'PROCESSOR' });
+await subConn({ id: INNER, groupId: sub, type: 'PROCESSOR' }, { id: PORT_OUT, groupId: sub, type: 'OUTPUT_PORT' }, ['success']);
+const BEFORE = await proc('UpdateAttribute', 'Prima', 1400, { livello: '1' });
+const AFTER = await proc('LogAttribute', 'Dopo', 1800, {}, ['success']);
+await api.post(`/process-groups/${gid}/connections`, {
+  revision: api.revision(),
+  component: { source: { id: BEFORE, groupId: gid, type: 'PROCESSOR' }, destination: { id: PORT_IN, groupId: sub, type: 'INPUT_PORT' }, selectedRelationships: ['success'] },
+});
+await api.post(`/process-groups/${gid}/connections`, {
+  revision: api.revision(),
+  component: { source: { id: PORT_OUT, groupId: sub, type: 'OUTPUT_PORT' }, destination: { id: AFTER, groupId: gid, type: 'PROCESSOR' }, selectedRelationships: [] },
+});
 await sleep(1500);
 
-const graph = graphOf(await fetchLevel(api, gid), catalog);
-const run = async (test: HwTest, single?: string) => {
-  const plan = planRun(graph, test, single);
+const graph = graphOf(await fetchSnapshot(api, gid), catalog);
+const run = async (test: HwTest, single?: string, g = graph) => {
+  const plan = planRun(g, test, single);
   if ('error' in plan) throw new Error(plan.error);
   const res = await runHighway(api, catalog, plan as RunPlan, () => {}, { cancelled: false });
   if (res.error) throw new Error(res.error);
@@ -234,10 +259,65 @@ const exit = (res: any, key: string) => res.exits.find((e: any) => e.key === key
   await removeTestGroup(api, left[0].id);
 }
 
+// ---- SINGLE con un campione binario: i byte arrivano intatti (base64 → EncodeContent → processor)
+{
+  const t = defaultTest();
+  const bytes = new Uint8Array([0, 1, 2, 3, 250, 251, 252, 253, 254, 255, 0, 66]);
+  t.samples = [{ ...sampleFromBytes(bytes, 'dati.bin'), copies: 2 }];
+  const { res } = await run(t, UA);
+  const ex = exit(res, `${UA}|success`);
+  console.log('SINGLE binario:', ex.count, ex.flowfiles[0]?.size, 'byte');
+  assert.equal(ex.count, 2);
+  assert.equal(ex.flowfiles[0].binary, true);
+  assert.deepEqual([...fromBase64(ex.flowfiles[0].base64)], [...bytes], 'contenuto binario intatto');
+  assert.equal(ex.flowfiles[0].attributes.filename, 'dati.bin');
+}
+
+// ---- SINGLE con property cambiate solo per il test: il processor vero non cambia
+{
+  const t = defaultTest();
+  t.samples = [{ content: 'x', attributes: [], copies: 1 }];
+  t.props = { stato: 'provvisorio', extra: 'sì' };
+  const { res } = await run(t, UA);
+  const f = exit(res, `${UA}|success`).flowfiles[0];
+  assert.equal(f.attributes.stato, 'provvisorio');
+  assert.equal(f.attributes.extra, 'sì');
+  const real = await api.get(`/processors/${UA}`);
+  assert.equal(real.component.config.properties.stato, 'ok', 'il processor vero resta invariato');
+  assert.equal(real.component.config.properties.extra, undefined);
+}
+
+// ---- FLOW che attraversa un sottogruppo aperto: Prima → Interno (dentro "Sotto") → Dopo escluso
+{
+  const open = graphOf(await fetchSnapshot(api, gid), catalog, [sub]);
+  const t = defaultTest();
+  t.sel = { start: BEFORE, ends: [], excluded: [AFTER] };
+  t.samples = [{ content: 'a', attributes: [], copies: 2 }];
+  const { plan, res } = await run(t, undefined, open);
+  console.log('FLOW su due livelli:', plan.nodes.map((n) => n.name), '→', res.exits.map((e) => `${e.label}=${e.count}`));
+  assert.deepEqual(plan.nodes.map((n) => n.name), ['Prima', 'Interno']);
+  const ex = exit(res, `${INNER}|success`);
+  assert.equal(ex.count, 2);
+  assert.equal(ex.flowfiles[0].attributes.livello, '2');
+  assert.equal(res.stuck.length, 0);
+}
+
+// ---- FLOW che parte da un sottogruppo chiuso: i campioni entrano dalla sua porta e escono da "fuori"
+{
+  const t = defaultTest();
+  t.sel = { start: sub, ends: [sub], excluded: [] };
+  t.samples = [{ content: 'b', attributes: [], copies: 1 }];
+  const { res } = await run(t);
+  const ex = exit(res, `${sub}|fuori`);
+  console.log('FLOW da un sottogruppo:', res.exits.map((e) => `${e.label}=${e.count}`));
+  assert.equal(ex.count, 1);
+  assert.equal(ex.flowfiles[0].attributes.livello, '2');
+}
+
 // ---- il flusso vero è intatto
 assert.equal((await leftoverGroups(api, gid)).length, 0, 'nessun gruppo di test rimasto');
 const after = (await api.get(`/flow/process-groups/${gid}`)).processGroupFlow.flow;
 assert.ok(after.processors.every((p: any) => p.component.state === 'STOPPED'), 'nessun processor avviato');
 assert.ok(after.connections.every((c: any) => c.status.aggregateSnapshot.flowFilesQueued === 0), 'code vuote');
-assert.equal(after.processGroups.length, 0);
+assert.equal(after.processGroups.filter((g: any) => g.component.name.startsWith('StraNiFi Highway')).length, 0);
 console.log('HIGHWAY OK');
