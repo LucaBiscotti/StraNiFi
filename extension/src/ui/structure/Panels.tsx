@@ -337,8 +337,8 @@ export function SelectionPanel(
         </button>
         {error && <div class="error">{error}</div>}
         <p class="muted">
-          Le porte di ingresso e uscita vengono create e collegate da sole. Se i nodi esistono già su NiFi, vengono ricreati
-          dentro il nuovo gruppo.
+          Le porte di ingresso e uscita vengono create e collegate da sole. Se i nodi esistono già su NiFi, vengono spostati
+          dentro il nuovo gruppo così come sono (stesso processor, niente da reinserire).
         </p>
       </>
     );

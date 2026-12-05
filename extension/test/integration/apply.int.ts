@@ -82,7 +82,7 @@ async function drainGroup(groupId: string) {
   for (const g of flow.processGroups) await drainGroup(g.id);
 }
 for (const g of (await api.get(`/flow/process-groups/${root}`)).processGroupFlow.flow.processGroups) {
-  if (!['StraNiFi demo', 'StraNiFi rollback', 'StraNiFi gestori'].includes(g.component.name)) continue;
+  if (!['StraNiFi demo', 'StraNiFi rollback', 'StraNiFi gestori', 'StraNiFi sposta', 'StraNiFi porte'].includes(g.component.name)) continue;
   await drainGroup(g.id);
   // NiFi non cancella un gruppo con servizi attivi.
   const svcs = (await api.get(`/flow/process-groups/${g.id}/controller-services?includeAncestorGroups=false&includeDescendantGroups=true`)).controllerServices;
@@ -390,6 +390,42 @@ await expectNoop(r, 'dopo aver tolto i servizi');
   assert.ok(pc.ops.length === 2 && pc.ops.every((o) => o.label.startsWith('Connessione')), 'si sposta solo un collegamento');
   await apply(hi.draft, 'P2 nel gruppo B');
   await expectNoop(hi.draft, 'dopo lo spostamento');
+}
+
+// ---- 5e. processor esistenti spostati in un nuovo process group (e fuori di nuovo) senza ricrearli
+{
+  const m = defaultDraft();
+  m.name = 'StraNiFi sposta';
+  const a = node('UpdateAttribute', 'Primo');
+  const b = node('UpdateAttribute', 'Secondo');
+  const c2 = node('LogAttribute', 'Terzo');
+  m.chain = [node('GenerateFlowFile', 'Sorgente'), a, b, c2];
+  await apply(m, 'sposta: creazione');
+  const ids = { a: m.bindings[a.uid], b: m.bindings[b.uid] };
+  setProp(a, 'segreto', 'resta');
+  await apply(m, 'sposta: una property');
+  assert.equal(groupNodes(m, [a.uid, b.uid], 'Dentro'), undefined);
+  const p = await sync(m, 'sposta: dentro un gruppo nuovo');
+  assert.deepEqual(p.blockers, []);
+  assert.ok(!p.ops.some((o) => o.kind === 'create' && !o.label.startsWith('Connessione') && /Primo|Secondo/.test(o.label)), 'niente ricreato');
+  assert.ok(p.ops.some((o) => o.kind === 'update' && o.label.startsWith('Primo') && /spostato/.test(o.detail ?? '')));
+  await apply(m, 'sposta: applico');
+  assert.equal(m.bindings[a.uid], ids.a, 'stesso processor');
+  assert.equal(m.bindings[b.uid], ids.b, 'stesso processor');
+  const inside = (await api.get(`/processors/${ids.a}`)).component;
+  const groupUid = m.chain[1].uid;
+  assert.equal(inside.parentGroupId, m.bindings[groupUid], 'ora sta nel gruppo nuovo');
+  assert.equal(inside.config.properties.segreto, 'resta');
+  await expectNoop(m, 'sposta: di nuovo');
+  const back = importSnapshot(await fetchSnapshot(api, m.target!.groupId), catalog, { nifiVersion: version });
+  await expectNoop(back.draft, 'sposta: reimportato');
+  // e fuori di nuovo
+  const { ungroup } = await import('../../src/model/structure.ts');
+  ungroup(m, groupUid);
+  await apply(m, 'sposta: fuori dal gruppo');
+  assert.equal(m.bindings[a.uid], ids.a);
+  assert.equal((await api.get(`/processors/${ids.a}`)).component.parentGroupId, m.target!.groupId);
+  await expectNoop(m, 'sposta: fuori, di nuovo');
 }
 
 // ---- 6. rollback in creazione

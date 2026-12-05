@@ -127,20 +127,23 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
   interface CompDecision {
     c: PlanComponent;
     existing?: Located<SnapComponent>;
-    replaceId?: string; // componente legato ma incompatibile (tipo cambiato, spostato di gruppo)
+    replaceId?: string; // componente legato ma incompatibile (tipo cambiato)
+    /** Componente che esiste già ma in un altro process group: si sposta (stesso id), non si ricrea. */
+    moveFrom?: string;
   }
+  const MOVABLE = new Set<ComponentKind>(['processor', 'funnel', 'group']);
   const decisions: CompDecision[] = [];
   for (const c of plan.components) {
     const id = bindings[c.key];
     const cur = id ? comps.get(id) : undefined;
     const wantGroup = scopeGroup.get(c.scope);
-    const ok =
-      cur &&
-      cur.item.kind === c.kind &&
-      (wantGroup === undefined || cur.groupId === wantGroup) &&
-      (c.kind !== 'processor' || (cur.item as SnapProcessor).type === c.ref?.type);
-    if (ok) {
+    const sameKind = cur && cur.item.kind === c.kind && (c.kind !== 'processor' || (cur.item as SnapProcessor).type === c.ref?.type);
+    if (sameKind && cur!.groupId === wantGroup) {
       decisions.push({ c, existing: cur });
+      if (c.kind === 'group') scopeGroup.set(c.key, cur!.item.id);
+    } else if (sameKind && MOVABLE.has(c.kind)) {
+      // Spostato in un altro process group (anche uno nuovo): NiFi lo sposta con uno snippet.
+      decisions.push({ c, existing: cur, moveFrom: cur!.groupId });
       if (c.kind === 'group') scopeGroup.set(c.key, cur!.item.id);
     } else {
       decisions.push({ c, replaceId: cur ? cur.item.id : undefined });
@@ -161,7 +164,7 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
   } else {
     // Ancoro ogni scope al primo componente che esiste già, così il flusso non "salta" sul canvas.
     for (const d of decisions) {
-      if (!d.existing || shift.has(d.c.scope)) continue;
+      if (!d.existing || d.moveFrom || shift.has(d.c.scope)) continue;
       const p = d.existing.item.position;
       shift.set(d.c.scope, { x: p.x - d.c.position.x, y: p.y - d.c.position.y });
     }
@@ -359,6 +362,8 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
   interface ConnDecision {
     p: PlanConnection;
     existing?: Located<SnapConnection>;
+    /** Si sposta insieme ai suoi componenti. */
+    moved?: boolean;
   }
   const connDecisions: ConnDecision[] = [];
   const matched = new Set<string>();
@@ -429,13 +434,22 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
     const cur = d.existing.item;
     const body: Record<string, unknown> = { id: cur.id };
     const what: string[] = [];
+    if (d.moveFrom) {
+      const dest = plan.components.find((x) => x.key === c.scope);
+      what.push(`spostato in "${dest?.name ?? draft.target?.name ?? 'gruppo'}" (senza ricrearlo)`);
+      checkRunning(cur.id);
+      if (cur.kind === 'group') {
+        const inner = snap ? allSnapshots(snap).find((x) => x.groupId === cur.id) : undefined;
+        for (const x of inner ? allSnapshots(inner) : []) for (const k of x.components) if (k.kind === 'processor' && k.state === 'RUNNING') running.add(k.name);
+      }
+    }
     if (c.kind !== 'funnel' && c.kind !== 'input-port' && c.kind !== 'output-port' && c.name !== cur.name) {
       body.name = c.name;
       what.push(`nome "${cur.name}" → "${c.name}"`);
     }
-    if (draft.relayout && !samePos(at(c.scope, c.position), cur.position)) {
+    if ((draft.relayout || d.moveFrom) && !samePos(at(c.scope, c.position), cur.position)) {
       body.position = at(c.scope, c.position);
-      what.push('posizione');
+      if (!d.moveFrom) what.push('posizione');
     }
     if (c.kind === 'processor') {
       const p = cur as SnapProcessor;
@@ -513,6 +527,40 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
       ops.push({ kind: 'update', label, detail: what.join(' · ') });
     }
   }
+  // Spostamenti: un gruppo di componenti per (gruppo di partenza, scope di arrivo). Le connessioni tra loro si spostano
+  // insieme; NiFi rifiuta lo spostamento se restano collegamenti verso componenti che non si spostano.
+  interface MoveBatch {
+    from: string;
+    scope: string;
+    comps: CompDecision[];
+    conns: string[];
+  }
+  const moves: MoveBatch[] = [];
+  for (const d of decisions) {
+    if (!d.moveFrom) continue;
+    let b = moves.find((m) => m.from === d.moveFrom && m.scope === d.c.scope);
+    if (!b) moves.push((b = { from: d.moveFrom, scope: d.c.scope, comps: [], conns: [] }));
+    b.comps.push(d);
+  }
+  for (const b of moves) {
+    const ids = new Set(b.comps.map((d) => d.existing!.item.id));
+    for (const cd of connDecisions) {
+      if (!cd.existing) continue;
+      const c = cd.existing.item;
+      if (ids.has(c.source.id) && ids.has(c.destination.id)) b.conns.push(c.id);
+    }
+    for (const c of conns.values()) {
+      const touches = ids.has(c.item.source.id) || ids.has(c.item.destination.id);
+      const inside = ids.has(c.item.source.id) && ids.has(c.item.destination.id) && b.conns.includes(c.item.id);
+      if (touches && !inside && !connsDelete.has(c.item.id)) {
+        const who = comps.get(ids.has(c.item.source.id) ? c.item.source.id : c.item.destination.id)?.item.name ?? '?';
+        blockers.push(`"${who}" non si può spostare: ha un collegamento (${endpointName(c.item.source.id)} → ${endpointName(c.item.destination.id)}) che resterebbe fuori. Toglilo o gestiscilo nella bozza.`);
+      }
+    }
+  }
+  // Le connessioni che si spostano col loro componente cambiano process group: non sono "nuove".
+  for (const cd of connDecisions) if (cd.existing && moves.some((m) => m.conns.includes(cd.existing!.item.id))) cd.moved = true;
+
   if (running.size) blockers.push(`Ferma prima questi processor: ${[...running].join(', ')}.`);
 
   // ---------------------------------------------------------------- esecuzione
@@ -537,7 +585,7 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
           }),
       );
 
-    const total = ops.length + (creating && draft.wrapInGroup ? 1 : 0);
+    const total = ops.length + moves.length + (creating && draft.wrapInGroup ? 1 : 0);
     let done = 0;
     const tick = (label: string) => onProgress?.(++done, total, label);
     const created: string[] = []; // percorsi REST, per il rollback in creazione
@@ -551,7 +599,8 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
         await api.deleteComponent(`/connections/${c.item.id}`);
         tick('connessione eliminata');
       }
-      for (const d of deletionsOk) {
+      // I process group si cancellano dopo gli spostamenti: quello che ne esce va portato fuori prima.
+      for (const d of deletionsOk.filter((x) => x.item.kind !== 'group')) {
         await api.deleteComponent(`/${COLLECTION[d.item.kind as ComponentKind]}/${d.item.id}`);
         tick(`${d.item.name} eliminato`);
       }
@@ -638,6 +687,33 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
         if (c.kind === 'group') scopeGroup.set(c.key, res.id);
         if (!focus && c.scope === '' && c.kind !== 'funnel') focus = { groupId: target.groupId, componentId: res.id };
         tick(nameOf(c));
+      }
+
+      for (const b of moves) {
+        const to = scopeGroup.get(b.scope);
+        if (!to) throw new Error('Process group di arrivo non trovato per lo spostamento.');
+        const rev = async (path: string) => ({ ...(await fresh(path)), clientId: api.clientId });
+        const of = async (kind: ComponentKind) =>
+          Object.fromEntries(
+            await Promise.all(
+              b.comps.filter((d) => d.c.kind === kind).map(async (d) => [d.existing!.item.id, await rev(`/${COLLECTION[kind]}/${d.existing!.item.id}`)]),
+            ),
+          );
+        const sn = await api.post('/snippets', {
+          snippet: {
+            parentGroupId: b.from,
+            processors: await of('processor'),
+            funnels: await of('funnel'),
+            processGroups: await of('group'),
+            connections: Object.fromEntries(await Promise.all(b.conns.map(async (id) => [id, await rev(`/connections/${id}`)]))),
+          },
+        });
+        await api.put(`/snippets/${sn.snippet.id}`, { snippet: { id: sn.snippet.id, parentGroupId: to } });
+        tick(`${b.comps.length} componenti spostati`);
+      }
+      for (const d of deletionsOk.filter((x) => x.item.kind === 'group')) {
+        await api.deleteComponent(`/process-groups/${d.item.id}`);
+        tick(`${d.item.name} eliminato`);
       }
 
       for (const u of updates) {
