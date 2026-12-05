@@ -1,0 +1,186 @@
+# Test
+
+StraNiFi ha quattro livelli di test. I primi due non toccano il browser; gli ultimi due parlano con un NiFi vero.
+
+| Livello | Comando (da `extension/`) | Serve NiFi | Serve Chrome | Durata indicativa |
+| --- | --- | --- | --- | --- |
+| Controllo dei tipi | `npm run typecheck` | no | no | pochi secondi |
+| Unit | `npm test` | no | no | pochi secondi |
+| Integrazione Processor X | `npm run test:nifi -- 9443` (o `8443`) | sì | no | ~1 minuto |
+| Integrazione Highway | `npm run test:highway -- 9443` (o `8443`) | sì | no | ~1-2 minuti |
+| End-to-end | `npm run test:e2e -- 9443` | sì | sì | ~2-3 minuti |
+
+I test sono file TypeScript eseguiti direttamente da Node 24 (type stripping nativo), con `node:test` e
+`node:assert/strict`: non c'è un framework di test né un passaggio di compilazione.
+
+> **Mai contro un NiFi condiviso o di produzione.** I test d'integrazione e l'e2e creano e **cancellano** process
+> group sul canvas radice cercandoli per nome (vedi [§6](#6-cosa-resta-su-nifi)), disattivano servizi e svuotano
+> code. Vanno lanciati solo sui NiFi Docker di [sviluppo.md](sviluppo.md#2-nifi-locali-docker).
+
+## 1. Prerequisiti
+
+- `npm install` in `extension/`.
+- Per integrazione ed e2e: i due NiFi avviati (`docker compose up -d` dalla radice) e il file `.env` nella radice
+  con `NIFI_USERNAME` e `NIFI_PASSWORD`. I test lo leggono da `../../../.env` rispetto al proprio file.
+- Per l'e2e: Google Chrome installato. Il percorso predefinito è
+  `C:\Program Files\Google\Chrome\Application\chrome.exe`; un altro si indica con la variabile `CHROME_PATH`.
+
+I NiFi locali usano certificati self-signed. I test d'integrazione impostano per sé
+`NODE_TLS_REJECT_UNAUTHORIZED = '0'` e l'e2e lancia Chrome con `acceptInsecureCerts`. È accettabile solo perché le
+richieste vanno a `localhost`: non copiare questa impostazione in codice che parla con altri host.
+
+## 2. Unit (`npm test`)
+
+`node --test "test/**/*.test.ts"`: 48 test in sei file, tutti su funzioni pure di `src/model/` e `src/nifi/`.
+Nessuna rete, nessun DOM. Il catalogo dei processor è finto (`CatalogLike` con poche relationship per tipo).
+
+| File | Test | Cosa copre |
+| --- | --- | --- |
+| `compile.test.ts` | 9 | Bozza → piano: pattern e relationship principali, catena lineare con le regole di default, gestore individuale con segnaposto, rami di RouteOnAttribute con relationship dinamica, ramo vuoto (funnel al posto del +), process group con porte, avvisi (input vietato, bozza vuota), fine catena, code che girano al largo degli altri componenti. |
+| `import.test.ts` | 13 | Piano → canvas simulato → import → stesso piano. Catena con gestore condiviso e retry, rami, gruppo con porte, flussi che si ricongiungono ("vai a"), connessioni verso componenti fuori selezione, uscite in più e copie, regole che riusano il gestore esistente, gestori a tappe (uno per processor, poi gruppi 2+2; uno per tutti poi uno per tutti; gruppi uniti dalla tappa precedente; individuale → individuale). |
+| `highway.test.ts` | 8 | Grafo del gruppo (sorgenti, property dinamiche, destinazioni fuori), percorso (esclusi, fine, funnel di parcheggio), uscite, piano di corsa ed errori, GenerateFlowFile (property per etichetta, EL neutralizzata nel contenuto), attese e verdetto, differenze di attributi, rischi e contenuto binario. |
+| `boring.test.ts` | 7 | Schema Avro da JSON/CSV, scelta dell'implementazione di un servizio, collegamento automatico dei servizi anche a catena, riuso di quelli esistenti, parametri (da property a parametro e dove è usato), impostazioni delle code con eccezioni. |
+| `life.test.ts` | 4 | Scheduling da testo libero e ritorno, condizioni di RouteOnAttribute ↔ EL, link del Jolt playground andata e ritorno. |
+| `life-helpers.test.ts` | 7 | Gruppi di property, aggiornamento da NiFi senza perdere le modifiche locali, JsonPath (percorsi, valutazione, liste e oggetti che richiedono Return Type json), UpdateAttribute valori ↔ EL, nomi delle property di Jolt in 1.x e 2.x, dipendenze tra property. |
+
+### Gli aiuti di `import.test.ts`
+
+Il cuore dei test di Structure è il **giro completo**: quello che StraNiFi crea deve tornare identico quando lo si
+reimporta, altrimenti la volta dopo la sincronizzazione proporrebbe modifiche inesistenti.
+
+- `simulate(plan)` costruisce lo `Snapshot` che NiFi restituirebbe dopo aver creato il piano: un gruppo per scope,
+  id finti `id:<chiave>`, relationship dal catalogo (più quelle dinamiche, solo per RouteOnAttribute), auto-terminate,
+  posizioni, pieghe e impostazioni di coda di default.
+- `wiring(plan, ids)` riduce un piano all'elenco delle connessioni (sorgente, relationship, destinazione), per
+  confrontare due piani senza badare a posizioni e chiavi.
+- `roundTrip(draft)` compila la bozza, simula il canvas, lo reimporta, ricompila e controlla che il cablaggio sia lo
+  stesso. Restituisce la bozza importata per controlli in più.
+
+Gli altri file hanno aiuti più piccoli: `proc(short, name)` per un nodo processor, `comp`/`conns` per cercare nel
+piano, `flow()` in `highway.test.ts` per un gruppo di esempio.
+
+Un solo file: `node --test test/import.test.ts`. Un solo test: `node --test --test-name-pattern="tappe" test/`.
+
+## 3. Integrazione Processor X (`npm run test:nifi -- <porta>`)
+
+`test/integration/apply.int.ts` usa gli stessi moduli dell'estensione (`compile`, `prepareSync`, `importSnapshot`,
+`prepareRelayout`, Boring) con un client `NiFiApi` minimale basato su `fetch` e su un token Bearer ottenuto da
+`/access/token`. Al posto dell'interfaccia, il test modifica la bozza con le stesse funzioni che usa la UI.
+
+All'avvio cancella i gruppi lasciati da una corsa precedente (`StraNiFi demo`, `StraNiFi rollback`,
+`StraNiFi gestori`): svuota le code, disattiva i servizi, poi elimina il gruppo. Cancella anche il contesto di
+parametri `StraNiFi demo parametri`.
+
+| Sezione | Cosa verifica |
+| --- | --- |
+| 1. Creazione | Gruppo `StraNiFi demo`: GenerateFlowFile → InvokeHTTP → RouteOnAttribute (con un ramo da una relationship dinamica) → process group "Arricchimento" (UpdateAttribute + LogAttribute) → PutFile, con il gestore errori di default. |
+| 2. Idempotenza | Una seconda sincronizzazione della stessa bozza produce **zero operazioni**. |
+| 3. Import | Il gruppo creato, reimportato dal canvas, dà una bozza che sincronizzata produce zero operazioni. |
+| 4. Modifiche | Sulla bozza importata: property (anche per nome interno, non visualizzato), scheduling CRON e task concorrenti, un processor inserito in mezzo, uno tolto dal gruppo. Dopo l'applicazione NiFi ha i valori giusti, InvokeHTTP è valido e una nuova sincronizzazione dà zero operazioni. |
+| 5. Processor in esecuzione | Con "Genera" avviato su NiFi, una modifica alle sue property compare tra i `blockers` e non viene applicata; dopo lo stop (e lo svuotamento della coda) passa. |
+| 5b. Boring stuff | Servizi collegati e attivati (anche a catena), parametri in un contesto nuovo, impostazioni delle code; idempotenza e reimport. |
+| 5c. Copie e Riallinea | La stessa relationship verso più destinazioni; "Riallinea" con un processor "Intruso" messo apposta sul percorso di una coda: dopo il riallineamento nessuna connessione lo attraversa (`lineHits` = 0). |
+| 5d. Gestori a tappe | Gruppo `StraNiFi gestori`: UpdateAttribute uno per processor → PutFile a gruppi (A, B) → LogAttribute uno per tutti. Zero operazioni alla seconda corsa e dopo l'import; spostando un processor dal gruppo A al B cambiano esattamente due connessioni. |
+| 6. Rollback | Un piano reso volutamente invalido fallisce a metà creazione: tutto quello che era stato creato viene rimosso e il numero di gruppi sul canvas radice torna quello di prima. |
+
+Ogni sincronizzazione stampa l'elenco delle operazioni (`create`, `update`, `delete`, …) con il dettaglio: in caso
+di errore è il primo posto dove guardare. Alla fine stampa `TUTTO OK`.
+
+## 4. Integrazione Highway (`npm run test:highway -- <porta>`)
+
+`test/integration/highway.int.ts` crea via API il flusso `StraNiFi highway demo`: GenerateFlowFile → UpdateAttribute
+→ ReplaceText → RouteOnAttribute, che manda i file grandi a PutFile e gli altri a ConvertRecord (con JsonTreeReader e
+JsonRecordSetWriter attivi), più due funnel e due EvaluateJsonPath isolati. Poi lo prova con il motore di Highway
+(`planRun` e `runHighway`), lo stesso che usa l'interfaccia.
+
+| Caso | Cosa verifica |
+| --- | --- |
+| SINGLE su UpdateAttribute | Due campioni, uno in due copie: tre flowfile in uscita; il contenuto `testo ${non_el}` arriva letterale (l'EL nel contenuto è neutralizzata); controlli sugli attributi riusciti e falliti; differenze di attributi rispetto al campione (nuovo / uguale). |
+| SINGLE su EvaluateJsonPath | Una lista (`roles`) con Return Type `scalar` finisce in `failure`, con `json` esce come `["admin","editor"]`: è il comportamento normale di NiFi, il test lo documenta. |
+| SINGLE su sorgente | GenerateFlowFile eseguito due volte (`sourceRuns = 2`): due flowfile con il contenuto configurato. |
+| FLOW con esclusioni | Da UpdateAttribute in giù con PutFile escluso: nodi copiati, uscite catturate, il campione grande si ferma prima di PutFile, ConvertRecord usa i servizi del gruppo, controllo del contenuto JSON. |
+| FLOW con fine e "lascia sul canvas" | Solo fino a "Saluta"; il gruppo di test resta (`keep`), viene trovato da `leftoverGroups` e poi rimosso. |
+| Flusso vero intatto | Nessun gruppo di test rimasto, tutti i processor del flusso vero fermi, tutte le sue code vuote. |
+
+## 5. End-to-end (`npm run test:e2e -- <porta>`)
+
+`test/e2e/ui.e2e.ts` ricompila l'estensione (`node build.mjs`), poi lancia Chrome in headless con puppeteer-core e
+l'estensione caricata da `dist/`. Fa login con una `fetch` a `/nifi-api/access/token` dalla stessa origine, così
+NiFi imposta i cookie di sessione come per un utente vero. Usa l'interfaccia come un utente: click, digitazione,
+attese su selettori dentro lo shadow root.
+
+Raccoglie gli errori della pagina (`pageerror` e messaggi di console con `StraNiFi`): alla fine devono essere zero.
+
+Percorso e screenshot (in `extension/test-results/`, o nella cartella passata come secondo argomento):
+
+| Screenshot | Passo |
+| --- | --- |
+| `1-toolbar` | I pulsanti X e Highway nella barra di NiFi. |
+| `2-structure` | Flusso "Flusso e2e" costruito in Structure: catena, ramo da una relationship dinamica, process group. |
+| `3-preview-create` | Anteprima delle operazioni prima della creazione. |
+| `4-life-scheduling`, `5-life-route` | Life: scheduling in testo libero, condizioni di RouteOnAttribute. |
+| `6-preview-update` | Anteprima di un aggiornamento dopo le modifiche in Life. |
+| `7-canvas`, `8-inside-group` | Il flusso creato sul canvas di NiFi, e dentro il process group. |
+| `9-imported` | "Importa dal canvas" dentro il gruppo creato. |
+| `9b-rule-users`, `9c-processor` | Chi segue una regola; pannello di un processor con le uscite in più. |
+| `9d-handler` | Editor del gestore errori con una seconda tappa PutFile divisa in gruppi (senza applicare). |
+| `9e-zoom` | Zoom del canvas di Structure. |
+| `10-life-jsonpath`, `11-life-regex`, `12-life-jolt` | Editor dedicati di Life. |
+| `13-boring-services` … `16-boring-queues` | Boring stuff: servizi, schema Avro, parametri, code. |
+| `17-preview-boring` | Anteprima della creazione di "Flusso e2e boring". |
+| `18-highway-input`, `19-highway-expect` | Highway: campioni in ingresso e output atteso. |
+| `20-highway-single` | Risultato di una prova SINGLE su RouteOnAttribute. |
+| `21-highway-path`, `22-highway-flow` | Scelta del percorso e risultato di una prova FLOW con tre copie. |
+
+Alla fine controlla anche che i gruppi temporanei di Highway siano stati rimossi e che **Esc** chiuda Highway senza
+far uscire NiFi dal process group corrente.
+
+Gli screenshot sono la parte del test che una macchina non giudica: prima di un rilascio vanno guardati.
+
+Per vedere il browser durante la prova, cambiare temporaneamente `headless: true` in `false` in `ui.e2e.ts`.
+
+## 6. Cosa resta su NiFi
+
+I test lasciano sul canvas radice alcuni flussi, così si possono guardare dopo la corsa. La corsa successiva li
+cancella (per nome) prima di ricrearli.
+
+| Test | Lascia | Cancella all'avvio |
+| --- | --- | --- |
+| `test:nifi` | `StraNiFi demo`, `StraNiFi gestori`, il contesto `StraNiFi demo parametri` | gli stessi più `StraNiFi rollback` |
+| `test:highway` | `StraNiFi highway demo` (fermo) | lo stesso, con eventuali gruppi di test rimasti dentro |
+| `test:e2e` | `Flusso e2e`, `Flusso e2e boring`, il contesto `Flusso e2e boring parametri` | tutti i gruppi e i contesti il cui nome inizia con `Flusso e2e` |
+
+I gruppi temporanei di Highway (`StraNiFi Highway …`) vengono sempre rimossi a fine prova, tranne quando il test
+chiede esplicitamente di lasciarli (e poi li rimuove lui).
+
+Per ripartire da zero: `docker compose down -v` e `docker compose up -d` (cancella tutti i flussi delle due istanze).
+
+## 7. Come aggiungere un test
+
+| Cosa è cambiato | Dove |
+| --- | --- |
+| Logica pura (conversioni, calcoli, validazioni) | Un `test(...)` nel file unit del modulo, o un file nuovo `test/<modulo>.test.ts` (viene preso in automatico dal glob). |
+| Qualcosa che Structure crea su NiFi | `compile.test.ts` per il piano, `import.test.ts` con `roundTrip` per il ritorno, poi una sezione in `apply.int.ts`: crea, `expectNoop`, reimporta, `expectNoop`. |
+| Scrittura o lettura dell'API di NiFi | `apply.int.ts` (o `highway.int.ts`), lanciato su **entrambe** le porte: le differenze 1.x/2.x escono qui. |
+| Interfaccia (un pannello, un pulsante, un editor) | Un passo in `ui.e2e.ts` con uno screenshot numerato. Selettori sulle classi CSS di `styles.ts` e sui testi dei pulsanti (`clickText`). |
+
+Regole pratiche:
+
+- Un test d'integrazione che crea un gruppo nuovo deve anche cancellarlo all'avvio (aggiungere il nome alla lista
+  di pulizia), altrimenti le corse si accumulano.
+- Prima di cancellare un gruppo: code svuotate e servizi disattivati, altrimenti NiFi rifiuta.
+- I messaggi di `assert` sono in italiano e dicono cosa ci si aspettava, perché sono quello che si legge quando un
+  test fallisce.
+- Se un test dipende dalla versione di NiFi, cercare property e relationship nel catalogo per `displayName`, non per
+  nome interno.
+
+## 8. Prima di un rilascio
+
+1. `npm run typecheck`
+2. `npm test`
+3. `npm run test:nifi -- 9443` e `npm run test:nifi -- 8443`
+4. `npm run test:highway -- 9443` e `npm run test:highway -- 8443`
+5. `npm run test:e2e -- 9443`, poi controllo degli screenshot in `extension/test-results/`
+6. Una prova a mano dell'estensione caricata da `dist/`, sulla funzione cambiata.
+
+L'e2e oggi gira solo sulla 1.x: la 2.x ha un'interfaccia diversa (Angular) e l'adattatore è ancora sperimentale.

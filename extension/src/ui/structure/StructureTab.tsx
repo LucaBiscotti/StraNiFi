@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { UiAdapter } from '../../adapters/adapter.ts';
+import type { Plan } from '../../model/compile.ts';
+import { importSnapshot } from '../../model/importer.ts';
+import { prepareRelayout } from '../../model/relayout.ts';
+import {
+  countNodes,
+  defaultDraft,
+  findChain,
+  findNode,
+  newGroupNode,
+  newId,
+  newProcessorNode,
+  pickMainRels,
+  relsOf,
+  resolveRel,
+  setRelTarget,
+  uniqueName,
+  walkDraft,
+  type FlowNode,
+  type StructureDraft,
+} from '../../model/structure.ts';
+import type { NiFiApi } from '../../nifi/api.ts';
+import type { Catalog } from '../../nifi/catalog.ts';
+import type { NiFiInfo } from '../../nifi/detect.ts';
+import { fetchBoring, fetchSnapshot } from '../../nifi/snapshot.ts';
+import { SyncBar } from '../SyncBar.tsx';
+import { TypePicker, type PickResult } from '../TypePicker.tsx';
+import { BranchWires, ScopeView } from './ChainView.tsx';
+import { FlowPanel, SelectionPanel, type PickerRequest, type Update } from './Panels.tsx';
+
+interface Props {
+  draft: StructureDraft;
+  plan: Plan;
+  update: Update;
+  replace: (d: StructureDraft) => void;
+  catalog: Catalog;
+  api: NiFiApi;
+  adapter: UiAdapter;
+  info: NiFiInfo;
+  onNext: () => void;
+  onOpenLife: (uid: string) => void;
+}
+
+export function StructureTab({ draft, plan, update, replace, catalog, api, adapter, info, onNext, onOpenLife }: Props) {
+  const [selectedRaw, setSelected] = useState<string[]>([]);
+  const [picker, setPicker] = useState<PickerRequest | null>(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [zoom, setZoomRaw] = useState(() => Number(localStorage.getItem('stranifi:structure-zoom')) || 1);
+  useEffect(() => localStorage.setItem('stranifi:structure-zoom', String(zoom)), [zoom]);
+  /** Cambia lo zoom tenendo fermo il punto (mx, my) del riquadro visibile (default: il centro). */
+  const setZoom = (next: number, mx?: number, my?: number) => {
+    const z = Math.min(2, Math.max(0.25, Math.round(next * 100) / 100));
+    const el = scrollRef.current;
+    if (el) {
+      const x = mx ?? el.clientWidth / 2;
+      const y = my ?? el.clientHeight / 2;
+      const px = (el.scrollLeft + x) / zoom;
+      const py = (el.scrollTop + y) / zoom;
+      requestAnimationFrame(() => {
+        el.scrollLeft = px * z - x;
+        el.scrollTop = py * z - y;
+      });
+    }
+    setZoomRaw(z);
+  };
+  const fit = () => {
+    const el = scrollRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+    const r = content.getBoundingClientRect();
+    const w = r.width / zoom;
+    const h = r.height / zoom;
+    if (!w || !h) return;
+    setZoomRaw(Math.max(0.25, Math.min(1, (el.clientWidth - 64) / w, (el.clientHeight - 60) / h)));
+    el.scrollTo(0, 0);
+  };
+  const onWheel = (e: WheelEvent) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const box = scrollRef.current!.getBoundingClientRect();
+    setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - box.left, e.clientY - box.top);
+  };
+
+  // La selezione può puntare a nodi appena eliminati.
+  const selected = selectedRaw.filter((u) => findNode(draft, u));
+
+  const onSelect = (uid: string, multi: boolean) =>
+    setSelected((cur) => (multi ? (cur.includes(uid) ? cur.filter((u) => u !== uid) : [...cur, uid]) : [uid]));
+
+  const onPick = (r: PickResult) => {
+    const req = picker!;
+    setPicker(null);
+    let selectUid: string | undefined;
+    update((d) => {
+      if (req.for === 'insert') {
+        const chain = findChain(d, req.chainId);
+        if (!chain) return;
+        let node: FlowNode;
+        if (r.kind === 'processor') {
+          const ref = { type: r.def.type, bundle: r.def.bundle };
+          node = newProcessorNode(ref, r.def.relationships.map((x) => x.name), uniqueName(d, r.def.shortName));
+        } else if (r.kind === 'funnel') node = { uid: newId(), kind: 'funnel', name: uniqueName(d, 'Funnel') };
+        else node = newGroupNode(uniqueName(d, 'Gruppo'));
+        // Il nodo prima (es. l'ultimo di un flusso importato) potrebbe non avere relationship principali:
+        // ne scelgo una che oggi finisce in "termina" o "aperta", così il nuovo nodo risulta collegato.
+        const prev = chain[req.index - 1];
+        if (prev?.kind === 'processor' && !prev.mainRels.length) {
+          const free = relsOf(prev, catalog).filter((rel) => {
+            const res = resolveRel(d, prev, rel);
+            return res.kind === 'action' && ['terminate', 'open'].includes(res.action.kind);
+          });
+          for (const rel of pickMainRels(free)) setRelTarget(prev, rel, { kind: 'main' });
+        }
+        // Il "vai a" vale solo per l'ultimo nodo: se aggiungo in coda, passa al nuovo ultimo.
+        if (prev && prev.kind !== 'processor' && prev.goto && req.index === chain.length && node.kind !== 'processor') {
+          node.goto = prev.goto;
+          delete prev.goto;
+        }
+        chain.splice(req.index, 0, node);
+        selectUid = node.uid;
+      } else if (req.for === 'retype' && r.kind === 'processor') {
+        const n = findNode(d, req.uid)?.node;
+        if (n?.kind !== 'processor') return;
+        const oldShort = catalog.processor(n.ref)?.shortName;
+        n.ref = { type: r.def.type, bundle: r.def.bundle };
+        if (n.name === oldShort || /^\w+ \d+$/.test(n.name)) n.name = uniqueName(d, r.def.shortName);
+        const rels = relsOf(n, catalog);
+        n.mainRels = n.mainRels.filter((x) => rels.includes(x));
+        if (!n.mainRels.length) n.mainRels = newProcessorNode(n.ref, rels, '').mainRels;
+        for (const b of n.branches) b.rels = b.rels.filter((x) => rels.includes(x));
+        for (const k of Object.keys(n.overrides)) if (!rels.includes(k)) delete n.overrides[k];
+        n.properties = {};
+        n.touched = [];
+      } else if (req.for === 'sink') {
+        const st = d.sinks.find((x) => x.id === req.sinkId)?.stages.find((x) => x.id === req.stageId);
+        if (!st) return;
+        if (r.kind === 'funnel') st.handler = { kind: 'funnel' };
+        else if (r.kind === 'processor')
+          st.handler = { kind: 'processor', ref: { type: r.def.type, bundle: r.def.bundle }, properties: {} };
+      }
+    });
+    if (selectUid) setSelected([selectUid]);
+  };
+
+  /** Legge un process group (o i componenti scelti) da NiFi e ne fa la bozza. */
+  const load = async (groupId: string, only: string[] | undefined) => {
+    const [snap, boring] = await Promise.all([fetchSnapshot(api, groupId), fetchBoring(api, groupId)]);
+    const res = importSnapshot(snap, catalog, { nifiVersion: info.version, only: only && new Set(only), boring });
+    if (only) res.draft.target!.only = only;
+    if (!res.draft.chain.length) throw new Error('Non ho trovato componenti da importare.');
+    replace(res.draft);
+    setSelected([]);
+    setImportWarnings(res.warnings);
+  };
+
+  const run = async (label: string, fn: () => Promise<void>) => {
+    setError('');
+    setBusy(label);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const importFromCanvas = () =>
+    run('Lettura da NiFi…', async () => {
+      const sel = (await adapter.selection()).filter((s) => s.kind !== 'connection' && s.kind !== 'label');
+      const current = await adapter.currentGroupId();
+      let groupId = current;
+      let only: string[] | undefined;
+      if (sel.length === 1 && sel[0].kind === 'process-group') groupId = sel[0].id;
+      else if (sel.length) only = sel.map((s) => s.id);
+      const what = only ? `i ${only.length} componenti selezionati` : groupId === current ? 'il process group aperto' : 'il process group selezionato';
+      const dirty = countNodes(draft) > 0 && !draft.target;
+      if (!confirm(`Importare ${what}?${dirty ? '\nLa bozza attuale (non ancora creata) verrà sostituita.' : ''}`)) return;
+      await load(groupId, only);
+    });
+
+  const reload = () =>
+    run('Lettura da NiFi…', async () => {
+      const t = draft.target!;
+      let pending = false;
+      walkDraft(draft, (n) => n.kind === 'processor' && (n.touched?.length || n.schedulingTouched) && (pending = true));
+      if (pending && !confirm('Le modifiche non ancora applicate andranno perse. Ricaricare?')) return;
+      const only = t.only ? [...new Set([...t.only, ...Object.values(draft.bindings)])] : undefined;
+      await load(t.groupId, only);
+    });
+
+  const relayout = () =>
+    run('Riallineo…', async () => {
+      const r = await prepareRelayout(api, draft, plan);
+      if (!r.count) {
+        alert('Il flusso su NiFi è già in ordine.');
+        return;
+      }
+      if (!confirm(`Riallineare il flusso sul canvas di NiFi (${r.count} tra componenti e connessioni)?
+Cambiano solo le posizioni.`)) return;
+      await r.run((done, total) => setBusy(`Riallineo… ${done}/${total}`));
+      await adapter.refreshCanvas();
+    });
+
+  const unlink = () =>
+    update((d) => {
+      d.name = d.target?.name || d.name;
+      delete d.target;
+      d.bindings = {};
+      d.wrapInGroup = true;
+      d.relayout = true;
+    });
+
+  const pickerTitle =
+    picker?.for === 'retype' ? 'Cambia il tipo del processor' : picker?.for === 'sink' ? 'Tipo del gestore' : 'Aggiungi alla catena';
+  const nProc = countNodes(draft);
+  const ctx = {
+    draft,
+    catalog,
+    selected,
+    onSelect,
+    onInsert: (chainId: string, index: number) => setPicker({ for: 'insert', chainId, index }),
+    onAddLane: (scopeUid: string) => {
+      const uid = newId();
+      update((d) => {
+        const lanes = scopeUid === 'root' ? d.lanes : (() => {
+          const g = findNode(d, scopeUid)?.node;
+          return g?.kind === 'group' ? g.lanes : undefined;
+        })();
+        lanes?.push({ uid, chain: [] });
+      });
+      setPicker({ for: 'insert', chainId: uid, index: 0 });
+    },
+  };
+  const warnings = [...importWarnings, ...plan.warnings];
+
+  return (
+    <>
+      <div class="structure">
+        <div class="canvas-wrap">
+        <div class="canvas" ref={scrollRef} onClick={() => setSelected([])} onWheel={onWheel}>
+          <div class="canvas-inner" ref={canvasRef} style={{ zoom: String(zoom), minWidth: `${100 / zoom}%` }}>
+            <BranchWires root={canvasRef} zoom={zoom} />
+            {!draft.chain.length && (
+              <div class="empty">
+                Premi <b>+</b> per aggiungere il primo processor: StraNiFi li collega e li allinea da solo; failure, retry e
+                simili seguono le regole a destra.
+                <br />
+                Per modificare un flusso che c'è già, selezionalo sul canvas di NiFi (o apri il suo process group) e premi{' '}
+                <b>Importa dal canvas</b>.
+              </div>
+            )}
+            <div style={{ alignSelf: 'center' }} ref={contentRef}>
+              <ScopeView scopeUid="root" chainId="root" chain={draft.chain} lanes={draft.lanes} ctx={ctx} />
+            </div>
+          </div>
+        </div>
+        <div class="zoom-ctl" title="Zoom (anche Ctrl + rotellina)">
+          <button onClick={() => setZoom(zoom / 1.2)} title="Riduci">−</button>
+          <button class="pct" onClick={() => setZoom(1)} title="Dimensione reale">
+            {Math.round(zoom * 100)}%
+          </button>
+          <button onClick={() => setZoom(zoom * 1.2)} title="Ingrandisci">+</button>
+          <button onClick={fit} title="Adatta alla finestra">⤢</button>
+        </div>
+        </div>
+        <div class="side">
+          {selected.length ? (
+            <SelectionPanel
+              draft={draft}
+              catalog={catalog}
+              update={update}
+              openPicker={setPicker}
+              selected={selected}
+              clearSelection={() => setSelected([])}
+              onOpenLife={onOpenLife}
+            />
+          ) : (
+            <FlowPanel
+              draft={draft}
+              catalog={catalog}
+              update={update}
+              openPicker={setPicker}
+              onReload={reload}
+              onUnlink={unlink}
+              busy={!!busy}
+            />
+          )}
+        </div>
+      </div>
+      <div class="footer">
+        <div class="muted" style={{ whiteSpace: 'nowrap' }}>
+          {nProc} processor · {plan.components.length} componenti · {plan.connections.length} connessioni
+        </div>
+        <div class="warnings">
+          {error && <div class="error">{error}</div>}
+          {warnings.map((w, i) => (
+            <div key={i}>{w}</div>
+          ))}
+        </div>
+        <button
+          class="btn"
+          disabled={!!busy || !draft.target}
+          onClick={relayout}
+          title={draft.target ? 'Mette in ordine sul canvas di NiFi i componenti di questo flusso, come se fossero appena stati creati' : 'Il flusso non è ancora su NiFi: verrà creato già in ordine'}
+        >
+          ⟲ Riallinea
+        </button>
+        <button class="btn" disabled={!!busy} onClick={importFromCanvas} title="Selezione sul canvas: un process group, alcuni componenti, o niente (= il gruppo aperto)">
+          {busy || 'Importa dal canvas'}
+        </button>
+        <button
+          class="btn danger"
+          disabled={!!busy || (!draft.chain.length && !draft.target)}
+          onClick={() => confirm(draft.target ? 'Iniziare una bozza nuova? Il flusso su NiFi resta com\'è.' : 'Svuotare la bozza?') && replace(defaultDraft())}
+        >
+          {draft.target ? 'Nuova bozza' : 'Svuota'}
+        </button>
+        <SyncBar draft={draft} plan={plan} update={update} api={api} adapter={adapter} info={info} disabled={!!busy || !nProc} />
+        <button class="btn" onClick={onNext}>
+          Life →
+        </button>
+      </div>
+      {picker && (
+        <TypePicker
+          catalog={catalog}
+          title={pickerTitle}
+          allowFunnel={picker.for !== 'retype'}
+          allowGroup={picker.for === 'insert'}
+          onPick={onPick}
+          onClose={() => {
+            setPicker(null);
+            // Una lane appena aggiunta e lasciata vuota sparisce.
+            update((d) => {
+              d.lanes = d.lanes.filter((l) => l.chain.length);
+              walkDraft(d, (n) => n.kind === 'group' && (n.lanes = n.lanes.filter((l) => l.chain.length)));
+            });
+          }}
+        />
+      )}
+    </>
+  );
+}

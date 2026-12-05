@@ -1,0 +1,27 @@
+{
+  "name": "stranifi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "StraNiFi - estensione browser che semplifica Apache NiFi",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:nifi": "node test/integration/apply.int.ts",
+    "test:highway": "node test/integration/highway.int.ts",
+    "test:e2e": "node build.mjs && node test/e2e/ui.e2e.ts"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "preact": "^10.29.8"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^26.0.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,230 @@
+// Risultati di un test: controlli, poi per ogni uscita i flowfile con attributi evidenziati e contenuto.
+
+import { useState } from 'preact/hooks';
+import {
+  attrDiff,
+  checkAttr,
+  evaluate,
+  prettyContent,
+  SAMPLE_ATTR,
+  type CapturedFlowFile,
+  type ExitResult,
+  type HwTest,
+  type RunResult,
+  type Sample,
+} from '../../model/highway.ts';
+
+const STOP: Record<RunResult['stop'], string> = {
+  done: 'tutti i flowfile sono usciti dal tratto',
+  idle: 'il tratto si è fermato con flowfile ancora dentro',
+  max: 'raggiunto il massimo di flowfile in uscita',
+  timeout: 'tempo scaduto',
+  cancelled: 'interrotto',
+};
+
+const mark = (ok: boolean | null) => (ok === true ? '✓' : ok === false ? '✗' : '–');
+
+function FlowFileCard({ ff, n, test, samples, onUseAsSample }: { ff: CapturedFlowFile; n: number; test: HwTest; samples: Sample[]; onUseAsSample: (s: Sample) => void }) {
+  const [all, setAll] = useState(false);
+  const [full, setFull] = useState(false);
+  const diff = attrDiff(ff.attributes, samples);
+  const hl = test.expect.attrs.filter((a) => a.name.trim());
+  const hlNames = new Set(hl.map((a) => a.name));
+  const changed = diff.filter((d) => d.change !== 'same' && !hlNames.has(d.name));
+  const from = ff.attributes[SAMPLE_ATTR];
+  const text = ff.content !== undefined ? prettyContent(ff.content) : undefined;
+  const LIMIT = 4000;
+  return (
+    <div class="ff">
+      <div class="row ff-head">
+        <b>#{n}</b>
+        <span class="muted grow">
+          {ff.size} byte{from ? ` · dall'esempio ${from}` : ''}
+        </span>
+        <button
+          class="btn small"
+          title="Usa questo flowfile come esempio in ingresso"
+          disabled={ff.content === undefined}
+          onClick={() =>
+            onUseAsSample({
+              content: ff.content ?? '',
+              attributes: Object.entries(ff.attributes)
+                .filter(([k]) => k !== 'uuid' && k !== SAMPLE_ATTR)
+                .map(([name, value]) => ({ name, value })),
+              copies: 1,
+            })
+          }
+        >
+          → esempio
+        </button>
+      </div>
+      {hl.length > 0 && (
+        <table class="attrs hl">
+          <tbody>
+            {hl.map((r, i) => {
+              const ok = checkAttr(r, ff.attributes);
+              const v = ff.attributes[r.name];
+              return (
+                <tr key={i} class={ok === false ? 'bad' : ok === true ? 'good' : ''}>
+                  <td class="mk">{r.op === 'show' ? '★' : mark(ok)}</td>
+                  <th>{r.name}</th>
+                  <td class="mono">{v === undefined ? <span class="muted">(assente)</span> : v}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {changed.length > 0 && (
+        <table class="attrs">
+          <tbody>
+            {changed.map((d) => (
+              <tr key={d.name} class={d.change}>
+                <td class="mk">{d.change === 'new' ? '+' : '~'}</td>
+                <th>{d.name}</th>
+                <td class="mono">
+                  {d.value}
+                  {d.before !== undefined && <span class="muted"> (era {d.before})</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <button class="link-btn" onClick={() => setAll(!all)}>
+        {all ? '▾' : '▸'} tutti gli attributi ({diff.length})
+      </button>
+      {all && (
+        <table class="attrs all">
+          <tbody>
+            {diff.map((d) => (
+              <tr key={d.name}>
+                <td class="mk" />
+                <th>{d.name}</th>
+                <td class="mono">{d.value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {test.expect.showContent &&
+        (ff.tooBig ? (
+          <div class="muted">Contenuto troppo grande per l'anteprima.</div>
+        ) : ff.binary ? (
+          <div class="muted">Contenuto binario.</div>
+        ) : text === '' ? (
+          <div class="muted">Contenuto vuoto.</div>
+        ) : (
+          text !== undefined && (
+            <>
+              <pre class="content">{full || text.length <= LIMIT ? text : text.slice(0, LIMIT) + '\n…'}</pre>
+              {text.length > LIMIT && (
+                <button class="link-btn" onClick={() => setFull(!full)}>
+                  {full ? 'accorcia' : `mostra tutto (${text.length} caratteri)`}
+                </button>
+              )}
+            </>
+          )
+        ))}
+    </div>
+  );
+}
+
+function ExitBlock({ ex, test, samples, onUseAsSample }: { ex: ExitResult; test: HwTest; samples: Sample[]; onUseAsSample: (s: Sample) => void }) {
+  const [open, setOpen] = useState(ex.count > 0);
+  const want = test.expect.counts[ex.key];
+  return (
+    <div class={'exit-block' + (ex.count ? '' : ' empty-exit')}>
+      <div class="row exit-head" onClick={() => setOpen(!open)}>
+        <span class="muted">{ex.count ? (open ? '▾' : '▸') : ' '}</span>
+        <b class="grow">
+          {ex.label}{' '}
+          <span class="muted">{ex.terminated ? '· terminata nel flusso' : ex.to.length ? `· nel flusso andrebbe a ${ex.to.join(', ')}` : ''}</span>
+        </b>
+        <span class="count big">{ex.count}</span>
+        {want && <span class="muted">attesi {want.min ?? 0}{want.max !== want.min ? `–${want.max ?? '∞'}` : ''}</span>}
+      </div>
+      {open && ex.count > 0 && (
+        <div class="ffs">
+          {ex.flowfiles.map((f, i) => (
+            <FlowFileCard key={f.uuid} ff={f} n={i + 1} test={test} samples={samples} onUseAsSample={onUseAsSample} />
+          ))}
+          {ex.count > ex.flowfiles.length && <div class="muted">Mostrati {ex.flowfiles.length} flowfile su {ex.count}.</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Results({ result, test, onUseAsSample, onRemoveKept }: {
+  result?: RunResult;
+  test: HwTest;
+  onUseAsSample: (s: Sample) => void;
+  onRemoveKept: (id: string) => void;
+}) {
+  if (!result) return <div class="hint">Esegui il test per vedere qui i flowfile in uscita.</div>;
+  const outcomes = result.error ? [] : evaluate(test.expect, result, test);
+  const bad = outcomes.filter((o) => o.ok === false).length;
+  const good = outcomes.filter((o) => o.ok === true).length;
+  const total = result.exits.reduce((n, e) => n + e.count, 0);
+  const errors = result.bulletins.filter((b) => b.level === 'ERROR' || b.level === 'WARNING');
+  return (
+    <div class="hw-results">
+      {result.error ? (
+        <div class="verdict bad">Il test non è andato a buon fine.</div>
+      ) : (
+        <div class={'verdict ' + (bad ? 'bad' : good ? 'good' : '')}>
+          {bad ? `${bad} controlli non rispettati` : good ? 'Tutti i controlli rispettati' : 'Test eseguito'} · {total} flowfile in uscita ·{' '}
+          {(result.durationMs / 1000).toFixed(1)} s · {STOP[result.stop]}
+        </div>
+      )}
+      {result.error && <div class="error">{result.error}</div>}
+      {outcomes.length > 0 && (
+        <ul class="outcomes">
+          {outcomes.map((o, i) => (
+            <li key={i} class={o.ok === true ? 'good' : o.ok === false ? 'bad' : 'na'}>
+              <span class="mk">{mark(o.ok)}</span> {o.label} {o.detail && <span class="muted">— {o.detail}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {errors.length > 0 && (
+        <div class="validation">
+          <b>Messaggi dei processor</b>
+          <ul>
+            {errors.map((b, i) => (
+              <li key={i}>
+                <b>{b.source}</b>: {b.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {result.stuck.length > 0 && (
+        <div class="validation">
+          <b>Flowfile rimasti dentro il tratto</b>
+          <ul>
+            {result.stuck.map((s, i) => (
+              <li key={i}>
+                {s.label}: {s.count}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {result.notes.map((n, i) => (
+        <div key={i} class="muted note-line">
+          ℹ {n}
+        </div>
+      ))}
+      {result.keptGroupId && (
+        <button class="btn small" onClick={() => onRemoveKept(result.keptGroupId!)}>
+          Rimuovi il gruppo di test
+        </button>
+      )}
+      {result.exits.map((ex) => (
+        <ExitBlock key={ex.key} ex={ex} test={test} samples={result.samples} onUseAsSample={onUseAsSample} />
+      ))}
+    </div>
+  );
+}

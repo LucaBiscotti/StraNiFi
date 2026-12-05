@@ -1,0 +1,167 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import type { UiAdapter } from '../adapters/adapter.ts';
+import { compile } from '../model/compile.ts';
+import { defaultDraft, type StructureDraft } from '../model/structure.ts';
+import type { NiFiApi } from '../nifi/api.ts';
+import { loadCatalog, type Catalog } from '../nifi/catalog.ts';
+import type { NiFiInfo } from '../nifi/detect.ts';
+import { loadDraft, saveDraft } from '../storage.ts';
+import { Header } from './Header.tsx';
+import { HighwayDialog } from './highway/HighwayDialog.tsx';
+import { X_SVG } from './icons.tsx';
+import { BoringTab } from './boring/BoringTab.tsx';
+import { LifeTab } from './life/LifeTab.tsx';
+import { StructureTab } from './structure/StructureTab.tsx';
+
+export type DialogKind = 'x' | 'highway';
+
+export interface AppProps {
+  api: NiFiApi;
+  adapter: UiAdapter;
+  info: NiFiInfo;
+  /** Il content script ci passa qui la funzione per aprire le finestre dai bottoni della barra. */
+  bindOpen: (open: (k: DialogKind) => void) => void;
+}
+
+export function App(props: AppProps) {
+  const [open, setOpen] = useState<DialogKind | null>(null);
+  useEffect(() => props.bindOpen(setOpen), []);
+  useEffect(() => {
+    if (!open) return;
+    // Esc chiude solo la finestra di StraNiFi: NiFi non deve vederlo (altrimenti esce dal process group).
+    // Intercettato in cattura, prima dei gestori di NiFi. Se il focus è dentro la nostra UI ci pensano
+    // i suoi gestori (un popup interno si chiude prima della finestra); l'host non lascia uscire l'evento.
+    const inside = (e: Event) => e.composedPath().some((n) => (n as HTMLElement).id === 'stranifi-root');
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || inside(e)) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      if (e.type === 'keydown') setOpen(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKey, true);
+    };
+  }, [open]);
+
+  if (!open) return null;
+  const close = () => setOpen(null);
+  return (
+    <div
+      class="overlay"
+      onMouseDown={(e) => e.target === e.currentTarget && close()}
+      onKeyDown={(e) => e.key === 'Escape' && close()}
+    >
+      <div class="dialog" role="dialog">
+        {open === 'x' ? <XDialog {...props} onClose={close} /> : <HighwayDialog {...props} onClose={close} />}
+      </div>
+    </div>
+  );
+}
+
+type Step = 'structure' | 'life' | 'boring';
+const STEPS: { id: Step; label: string }[] = [
+  { id: 'structure', label: 'Structure' },
+  { id: 'life', label: 'Life' },
+  { id: 'boring', label: 'Boring stuff' },
+];
+
+function XDialog({ api, adapter, info, onClose }: AppProps & { onClose: () => void }) {
+  const [step, setStep] = useState<Step>('structure');
+  const [draft, setDraft] = useState<StructureDraft | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [error, setError] = useState('');
+  const [focus, setFocus] = useState<string | undefined>();
+  const plan = useMemo(() => (draft && catalog ? compile(draft, catalog) : null), [draft, catalog]);
+
+  useEffect(() => {
+    loadDraft().then((d) => setDraft(d ?? defaultDraft()));
+    loadCatalog(api)
+      .then(setCatalog)
+      .catch((e) => setError(`Impossibile leggere i tipi di processor da NiFi: ${e.message}`));
+  }, []);
+
+  const update = (fn: (d: StructureDraft) => void) =>
+    setDraft((prev) => {
+      const next = structuredClone(prev!);
+      fn(next);
+      saveDraft(next);
+      return next;
+    });
+  const replace = (d: StructureDraft) => {
+    saveDraft(d);
+    setDraft(d);
+  };
+
+  return (
+    <>
+      <Header title="Processor X" svg={X_SVG} info={info} adapter={adapter} onClose={onClose}>
+        <div class="steps">
+          {STEPS.map((s, i) => (
+            <button key={s.id} class={'step' + (step === s.id ? ' on' : '')} onClick={() => setStep(s.id)}>
+              <span class="n">{i + 1}</span> {s.label}
+            </button>
+          ))}
+        </div>
+      </Header>
+      <div class="dlg-body">
+        {!adapter.supported && (
+          <div class="banner exp">
+            Questa versione di NiFi è supportata in via sperimentale: la creazione funziona, l'integrazione con la pagina è
+            ridotta (il canvas si aggiorna al prossimo refresh automatico).
+          </div>
+        )}
+        {error ? (
+          <div class="placeholder">
+            <div class="error">{error}</div>
+          </div>
+        ) : !draft || !catalog || !plan ? (
+          <div class="placeholder">Caricamento dei tipi di processor da NiFi…</div>
+        ) : step === 'structure' ? (
+          <StructureTab
+            draft={draft}
+            plan={plan}
+            update={update}
+            replace={replace}
+            catalog={catalog}
+            api={api}
+            adapter={adapter}
+            info={info}
+            onNext={() => setStep('life')}
+            onOpenLife={(uid) => {
+              setFocus(uid);
+              setStep('life');
+            }}
+          />
+        ) : step === 'life' ? (
+          <LifeTab
+            draft={draft}
+            plan={plan}
+            update={update}
+            catalog={catalog}
+            api={api}
+            adapter={adapter}
+            info={info}
+            focus={focus}
+            setFocus={setFocus}
+            onBack={() => setStep('structure')}
+            onNext={() => setStep('boring')}
+          />
+        ) : (
+          <BoringTab
+            draft={draft}
+            plan={plan}
+            update={update}
+            catalog={catalog}
+            api={api}
+            adapter={adapter}
+            info={info}
+            onBack={() => setStep('life')}
+          />
+        )}
+      </div>
+    </>
+  );
+}

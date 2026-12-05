@@ -1,0 +1,69 @@
+# NiFi locali per lo sviluppo di StraNiFi (2.x su 8443, 1.x su 9443).
+# Avvio:   docker compose up -d
+# UI:      https://localhost:8443/nifi (2.x)  https://localhost:9443/nifi (1.x)  credenziali in .env
+# Stop:    docker compose down          (i dati restano nei volumi)
+# Reset:   docker compose down -v       (cancella flussi e repository)
+
+services:
+  nifi:
+    image: apache/nifi:${NIFI_VERSION:-2.13.0}
+    container_name: stranifi-nifi
+    restart: unless-stopped
+    ports:
+      - "${NIFI_PORT:-8443}:8443"
+    environment:
+      SINGLE_USER_CREDENTIALS_USERNAME: ${NIFI_USERNAME}
+      SINGLE_USER_CREDENTIALS_PASSWORD: ${NIFI_PASSWORD}
+      NIFI_WEB_HTTPS_PORT: "8443"
+      NIFI_WEB_PROXY_HOST: "localhost:${NIFI_PORT:-8443},127.0.0.1:${NIFI_PORT:-8443}"
+      NIFI_JVM_HEAP_INIT: 1g
+      NIFI_JVM_HEAP_MAX: 2g
+    volumes:
+      - nifi-conf:/opt/nifi/nifi-current/conf
+      - nifi-state:/opt/nifi/nifi-current/state
+      - nifi-db:/opt/nifi/nifi-current/database_repository
+      - nifi-flowfile:/opt/nifi/nifi-current/flowfile_repository
+      - nifi-content:/opt/nifi/nifi-current/content_repository
+      - nifi-provenance:/opt/nifi/nifi-current/provenance_repository
+      - nifi-logs:/opt/nifi/nifi-current/logs
+      - ./samples:/opt/nifi/samples
+
+  # NiFi 1.x: target principale dell'estensione per ora (UI jQuery/D3)
+  nifi1:
+    image: apache/nifi:${NIFI1_VERSION:-1.28.1}
+    container_name: stranifi-nifi1
+    restart: unless-stopped
+    ports:
+      - "${NIFI1_PORT:-9443}:9443"
+    environment:
+      SINGLE_USER_CREDENTIALS_USERNAME: ${NIFI_USERNAME}
+      SINGLE_USER_CREDENTIALS_PASSWORD: ${NIFI_PASSWORD}
+      NIFI_WEB_HTTPS_PORT: "9443"
+      NIFI_WEB_PROXY_HOST: "localhost:${NIFI1_PORT:-9443},127.0.0.1:${NIFI1_PORT:-9443}"
+      NIFI_JVM_HEAP_INIT: 1g
+      NIFI_JVM_HEAP_MAX: 2g
+    volumes:
+      - nifi1-conf:/opt/nifi/nifi-current/conf
+      - nifi1-state:/opt/nifi/nifi-current/state
+      - nifi1-db:/opt/nifi/nifi-current/database_repository
+      - nifi1-flowfile:/opt/nifi/nifi-current/flowfile_repository
+      - nifi1-content:/opt/nifi/nifi-current/content_repository
+      - nifi1-provenance:/opt/nifi/nifi-current/provenance_repository
+      - nifi1-logs:/opt/nifi/nifi-current/logs
+      - ./samples:/opt/nifi/samples
+
+volumes:
+  nifi1-conf:
+  nifi1-state:
+  nifi1-db:
+  nifi1-flowfile:
+  nifi1-content:
+  nifi1-provenance:
+  nifi1-logs:
+  nifi-conf:
+  nifi-state:
+  nifi-db:
+  nifi-flowfile:
+  nifi-content:
+  nifi-provenance:
+  nifi-logs:

@@ -1,0 +1,95 @@
+# StraNiFi — TODO
+
+## Fatto
+
+- [x] Step 0: NiFi in Docker (2.13.0 su 8443, 1.28.1 su 9443)
+- [x] Scheletro dell'estensione Chrome/Edge (Manifest V3, TypeScript, Preact, esbuild)
+- [x] Riconoscimento automatico di NiFi e della versione (`/flow/about`), attesa del login
+- [x] Esc chiude solo la finestra di StraNiFi (NiFi non esce più dal process group)
+- [x] Adapter per versione: 1.x completo (bottoni nella barra, gruppo corrente, selezione, refresh e centratura del canvas), 2.x sperimentale
+- [x] Catalogo dei processor dal runtime manifest (relationship e property note prima di creare)
+- [x] **Structure**
+  - [x] catena con `+` alla fine e tra un nodo e l'altro (processor, funnel, process group)
+  - [x] relationship principali, rami, regole globali con pattern, eccezioni per processor
+  - [x] gestori condivisi o individuali (funnel o qualsiasi processor, con property e segnaposto)
+  - [x] gestori a tappe (es. UpdateAttribute → PutDatabaseRecord): ogni tappa uno per tutti, uno per processor o a gruppi (2 in uno, 2 in un altro), con lo schema di chi va dove; riconosciuti anche all'import
+  - [x] zoom del disegno di Structure (−/+, adatta, Ctrl + rotellina)
+  - [x] relationship dinamiche (RouteOnAttribute & co.) che aprono un ramo
+  - [x] raggruppamento in process group con porte in/out create e collegate da sole
+  - [x] più ingressi per scope ("+ ingresso"), "vai a" per i flussi che si ricongiungono
+  - [x] impaginazione ordinata sul canvas, rollback se la creazione fallisce a metà
+  - [x] bozza salvata per istanza NiFi
+  - [x] più uscite con la stessa relationship (es. success verso 3 destinazioni) e funnel con più uscite: rami "in copia" (⇉), anche all'import
+  - [x] regole per le relationship con l'elenco di chi le segue: togli la spunta per fare un'eccezione; gestori compressi
+  - [x] all'import le regole usano il gestore che il flusso ha già (niente "Errori" doppione) e le scelte uguali alle regole risultano "segue la regola"
+  - [x] "⟲ Riallinea": rimette in ordine sul canvas di NiFi i componenti di un flusso collegato (solo posizioni)
+  - [x] code che girano al largo: se una connessione passerebbe sopra a un componente (anche uno fuori dalla bozza) prende delle pieghe lungo i corridoi liberi; vale per Riallinea e per la creazione
+- [x] **Modifica dei flussi esistenti**
+  - [x] "Importa dal canvas": process group aperto, process group selezionato o solo i componenti selezionati
+  - [x] bozza legata al flusso: "Applica modifiche" calcola le differenze (crea / modifica / elimina) e le mostra prima di farle
+  - [x] tocca solo ciò che è nella bozza: connessioni verso componenti esterni restano ("gestita fuori"), mai sovrascritte le property sensibili
+  - [x] blocchi: processor in esecuzione, code non vuote da eliminare, process group sparito
+  - [x] "Ricarica da NiFi", "Scollega", riallineamento facoltativo dei componenti esistenti
+  - [x] gestori riconosciuti all'import (anche usati da un solo processor) e unificati tra gruppi
+- [x] **Life**
+  - [x] wizard per processor con PREV / NEXT, elenco e mini-mappa del flusso (schizzo 2)
+  - [x] property dal catalogo: valori ammessi, obbligatorie prima, facoltative richiudibili, sensibili, EL, ritorno al default
+  - [x] per i processor già su NiFi: valori attuali e errori di validazione letti all'apertura, senza perdere le modifiche
+  - [x] scheduling in formato semplice (testo libero o guidato) → timer o CRON di Quartz, task paralleli
+  - [x] RouteOnAttribute senza EL (attributo + condizione + valore → EL), con EL avanzato e nuove strade = nuovi rami
+  - [x] UpdateAttribute (testo, copia attributo, data/ora, UUID, espressione), EvaluateJsonPath (clic sui campi di un JSON di esempio, anteprima, Return Type json automatico per liste e oggetti con avviso), ExtractText (regex con prova su testo di esempio), EvaluateXPath/XQuery
+  - [x] JoltTransformJSON con il playground (apri con spec e input, oppure incorporato; "Copy link" del playground → importa)
+  - [x] property che puntano a controller service lasciate in sospeso per Boring stuff
+- [x] **Boring stuff**
+  - [x] controller service: slot dai processor (solo property attive secondo le dipendenze), "Collega in automatico" (riusa, crea l'implementazione consigliata, condivide), servizi annidati, configurazione, creati e attivati in ordine di dipendenza
+  - [x] servizi già su NiFi riconosciuti e riusabili; modifica di un servizio attivo = disattiva, aggiorna, riattiva (bloccato se lo usano processor in esecuzione); eliminazione dei servizi tolti dalla bozza
+  - [x] parameter context: creato o riusato e assegnato al gruppo, aggiornamento asincrono, "property → parametro", parametri sensibili
+  - [x] schema Avro da JSON / NDJSON / CSV di esempio, usabile direttamente nel reader/writer o tramite parametro
+  - [x] code: back pressure, scadenza, priorità in ordine, load balancing (round robin, per attributo, un nodo) e compressione; generali ed eccezioni per coda
+- [x] **Highway**
+  - [x] il flusso vero non viene toccato: i componenti da provare vengono copiati (con property sensibili, regole avanzate e connessioni interne) in un process group temporaneo, figlio del gruppo originale, così vedono gli stessi controller service e parametri; alla fine viene fermato, svuotato e cancellato
+  - [x] SINGLE: un processor da solo; flowfile di esempio (contenuto + attributi, copie) generati da GenerateFlowFile, oppure Run Once per i processor sorgente; ogni relationship catturata, anche quelle terminate
+  - [x] FLOW: grafo e lista con spunte (schizzo 4): inizio, una o più fini, nodi esclusi (barrati); i flowfile che lascerebbero il tratto vengono catturati per uscita
+  - [x] flowfile minimi / massimi in uscita (si ferma al massimo, rilancia la sorgente finché non arriva al minimo), tempo massimo, "Interrompi"
+  - [x] esempi presi dalla coda in ingresso vera (senza toccarla) o da un risultato ("→ esempio")
+  - [x] output atteso preimpostato e salvato: flowfile per uscita (min/max), attributi evidenziati o controllati (presente, assente, uguale, contiene, regex), contenuto (contiene, uguale, JSON equivalente, regex)
+  - [x] risultati: controlli ✓/✗, attributi nuovi o cambiati rispetto all'esempio, contenuto (JSON indentato), flowfile rimasti bloccati, messaggi di errore dei processor
+  - [x] avvisi per processor che scrivono fuori (Put*, Publish*, InvokeHTTP… anche dentro i sottogruppi, con conferma) o consumano dati veri; gruppi di test rimasti rimovibili con un clic
+
+## Da fare più avanti
+
+- [ ] Modifica: gruppi con più porte di ingresso/uscita (oggi restano fuori dalla bozza, intatti)
+- [ ] Modifica: spostare un processor esistente in un nuovo process group senza ricrearlo (oggi viene ricreato)
+- [ ] Life: prova del Jolt direttamente in StraNiFi (oggi la prova si fa nel playground)
+- [ ] Supporto completo NiFi 2.x: bottoni nella barra Angular, selezione sul canvas, refresh e centratura
+- [ ] Boring stuff: variable registry di NiFi 1.x (oggi solo parameter context, che anche la 1.x supporta)
+- [ ] Boring stuff: controller service a livello di controller (reporting task, registry) e servizi ereditati da gruppi superiori modificabili
+- [ ] Highway: tratti che attraversano più livelli di process group (oggi: il gruppo aperto, i sottogruppi si provano interi) e inizio da un sottogruppo o da una porta
+- [ ] Highway: contenuti binari o grandi come esempio (oggi testo, preso da coda o incollato)
+- [ ] Highway: suite di test salvate da rilanciare tutte insieme
+- [ ] Highway: quando si testa un singolo processor, la possibilità di entrare dentro la sua interfaccia e modificarne le proprietà
+- [ ] Highway: la lista dei singoli processor mette in cima gli ultimi n processor già testati(n viene deciso nelle impostazioni)
+- [ ] Firefox (Manifest V3 con `browser_specific_settings`, niente `world: "MAIN"` dichiarativo)
+- [x] Icona di Processor X nella barra di NiFi (due nastri che si incrociano, a contorno come le icone di NiFi)
+- [ ] Icone dell'estensione (pagina estensioni del browser) e pacchetto per la distribuzione
+- [ ] Aggiungi lingua inglese
+- [ ] Aggiungi bottone che permette di modificare alcune impostazioni del tool StraNiFi(chiusura automatica dopo conferma, lingua, cronologia processor, etc..)
+- [ ] **nifAI**: integrazione con l'AI, pensata prima di tutto per il copia e incolla (anche con chat gratuite, senza abbonamento)
+  - [ ] **Formato compatto per AI** (`ai-format.ts`, JSON `"format": "stranifi-ai/1"`) derivato da `StructureDraft`: catena, regole, gestori, servizi, parametri; niente UUID, posizioni, stili, bundle né property al default
+    - [ ] chiavi leggibili (niente abbreviazioni o array posizionali: il risparmio viene da ciò che si toglie, non da come si abbrevia)
+    - [ ] intestazione `_istruzioni` nel file stesso che spiega il formato, così funziona anche con un'AI fuori contesto
+    - [ ] id brevi e stabili (`p1`, `p2`…) separati dal nome; mappa id → UUID NiFi salvata nell'estensione e legata alla bozza (`DraftTarget`)
+    - [ ] Jolt spec (e simili) come oggetto JSON vero, non stringa con escape
+    - [ ] property sensibili esportate come `<sensibile>` e mai sovrascritte al rientro
+    - [ ] export anche parziale (process group o componenti selezionati), per i limiti di contesto delle chat gratuite
+    - [ ] misurare il risparmio di token sul flusso "StraNiFi demo" rispetto al JSON nativo di NiFi
+  - [ ] **Import del formato AI** → `StructureDraft` → "Applica modifiche" con anteprima delle differenze
+    - [ ] parsing tollerante: blocchi ```` ```json ````, virgole finali, commenti
+    - [ ] validazione sul catalogo (`catalog.ts`): tipi e property inesistenti segnalati con suggerimento ("`Record Writr` → `Record Writer`?")
+    - [ ] id sconosciuti (altra istanza o chat senza contesto) = componenti nuovi, mai toccare quelli esistenti
+    - [ ] test di andata e ritorno (export → import = stessa bozza), accanto a `import.test.ts`
+  - [ ] **Anonimizza prima di copiare**: maschera hostname, valori dei parametri e contenuto dei flowfile di esempio (dati PA / GDPR)
+  - [ ] **Pacchetto debug da Highway**: "Copia per AI" con processor in formato compatto, flowfile di input, output, errori/bulletin e output atteso → "perché fallisce?"
+  - [ ] **AI genera, Highway verifica**: in Life, prompt per generare Jolt spec / regex / EL / script Groovy da input di esempio e output atteso; la risposta incollata viene provata subito con Highway
+  - [ ] **Prompt pronti** sullo stesso export: "documenta il flusso", "trova problemi" (code senza back pressure, failure terminate in silenzio, retry infiniti), "ottimizza", "aggiungi gestione errori"
+  - [ ] (opzionale) chiamata diretta con API key propria o Ollama in locale (serve `OLLAMA_ORIGINS`); il copia e incolla resta la modalità base

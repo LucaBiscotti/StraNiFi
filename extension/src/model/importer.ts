@@ -1,0 +1,378 @@
+// Da un process group vero (Snapshot) a una bozza modificabile.
+//
+// Regole:
+// - la catena principale segue, da ogni nodo, la connessione con la relationship "più principale";
+// - le altre destinazioni ancora libere diventano rami, quelle già incontrate diventano "vai a";
+// - un componente finale raggiunto da più processor diventa un gestore condiviso;
+// - i nodi senza ingressi diventano altri ingressi (lane);
+// - quello che non si riesce a rappresentare (porte multiple, componenti non selezionati, connessioni doppie)
+//   resta fuori dalla bozza: non viene legato, quindi la sincronizzazione non lo toccherà mai.
+
+import type { CatalogLike } from '../nifi/catalog.ts';
+import { MASK, type BoringSnapshot, type SnapComponent, type SnapConnection, type SnapProcessor, type Snapshot } from '../nifi/snapshot.ts';
+import { shortType } from '../nifi/types.ts';
+import { connKey, inKey, outKey } from './compile.ts';
+import { importHandlers } from './import-handlers.ts';
+import {
+  defaultDraft,
+  dropRedundantOverrides,
+  mainPriority,
+  walkDraft,
+  newId,
+  type FlowNode,
+  type GroupNode,
+  type Lane,
+  type ProcessorNode,
+  type RelAction,
+  type Sink,
+  type StructureDraft,
+} from './structure.ts';
+
+export interface ImportOptions {
+  nifiVersion: string;
+  /** Se presente, importa solo questi componenti del gruppo di partenza. */
+  only?: Set<string>;
+  /** Controller service e parametri del gruppo (vedi fetchBoring). */
+  boring?: BoringSnapshot;
+}
+
+export interface ImportResult {
+  draft: StructureDraft;
+  warnings: string[];
+}
+
+const IN = '#in';
+const OUT = '#out';
+
+export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: ImportOptions): ImportResult {
+  const draft = defaultDraft();
+  draft.name = snap.name || 'Flusso importato';
+  draft.wrapInGroup = false;
+  draft.relayout = false;
+  draft.target = { groupId: snap.groupId, name: snap.name, nifiVersion: opts.nifiVersion };
+  const warnings: string[] = [];
+  const bind = (key: string, id: string) => (draft.bindings[key] = id);
+
+  /** Valori non di default di un processor (quelli che vale la pena mostrare e conservare). */
+  const nonDefaultProps = (p: SnapProcessor): Record<string, string> => {
+    const def = catalog.processor({ type: p.type, bundle: p.bundle });
+    const defaults = new Map((def?.propertyDescriptors ?? []).map((d) => [d.name, d.defaultValue]));
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(p.properties)) {
+      if (v === null || v === undefined) continue;
+      if (defaults.has(k) && defaults.get(k) === v) continue;
+      out[k] = v;
+    }
+    return out;
+  };
+
+  const importScope = (
+    s: Snapshot,
+    scopeKey: string,
+    groupUid: string | undefined,
+    only: Set<string> | undefined,
+  ): { chain: FlowNode[]; lanes: Lane[]; reachesExit: boolean } => {
+    const comps = new Map(s.components.map((c) => [c.id, c]));
+    const inPorts = s.components.filter((c) => c.kind === 'input-port');
+    const outPorts = s.components.filter((c) => c.kind === 'output-port');
+    // Porte del gruppo: le gestiamo solo nei gruppi interni con al massimo una porta per lato.
+    const entry = groupUid && inPorts.length === 1 ? inPorts[0].id : undefined;
+    const exit = groupUid && outPorts.length === 1 ? outPorts[0].id : undefined;
+    if (entry) bind(`${groupUid}:in`, entry);
+    if (exit) bind(`${groupUid}:out`, exit);
+
+    // Vertici gestiti: processor, funnel, gruppi "semplici".
+    const vertices = new Map<string, SnapComponent>();
+    for (const c of s.components) {
+      if (only && !only.has(c.id)) continue;
+      if (c.kind === 'processor' || c.kind === 'funnel') vertices.set(c.id, c);
+      if (c.kind === 'group') {
+        const child = s.children[c.id];
+        const ins = child?.components.filter((x) => x.kind === 'input-port').length ?? 0;
+        const outs = child?.components.filter((x) => x.kind === 'output-port').length ?? 0;
+        if (child && ins <= 1 && outs <= 1) vertices.set(c.id, c);
+        else warnings.push(`Il process group "${c.name}" ha più porte di ingresso o di uscita: resta com'è, fuori dalla bozza.`);
+      }
+    }
+
+    const vertexOf = (ep: SnapConnection['source']): string | undefined => {
+      if (ep.groupId === s.groupId) {
+        if (ep.id === entry) return IN;
+        if (ep.id === exit) return OUT;
+        return vertices.has(ep.id) ? ep.id : undefined;
+      }
+      return vertices.has(ep.groupId) ? ep.groupId : undefined; // porta di un gruppo figlio
+    };
+
+    interface Edge {
+      conn: SnapConnection;
+      from: string;
+      to: string;
+    }
+    const edges: Edge[] = [];
+    /** relationship di un processor che finiscono in connessioni non gestite */
+    const keep = new Map<string, Set<string>>();
+    const addKeep = (id: string, rels: string[]) => {
+      const set = keep.get(id) ?? new Set();
+      for (const r of rels) set.add(r);
+      keep.set(id, set);
+    };
+    for (const conn of s.connections) {
+      const from = vertexOf(conn.source);
+      const to = vertexOf(conn.destination);
+      if (from && to) edges.push({ conn, from, to });
+      else if (from && vertices.get(from)?.kind === 'processor') addKeep(from, conn.rels);
+    }
+    const outEdges = (v: string) => edges.filter((e) => e.from === v && e.to !== v);
+    const inSources = (v: string) => new Set(edges.filter((e) => e.to === v && e.from !== v).map((e) => e.from));
+
+    // Gestori (anche a tappe): restano fuori dalle catene, i processor ci mandano le relationship di servizio.
+    const unmanagedOut = new Set(
+      s.connections.filter((x) => vertices.has(x.source.id) && x.destination.id !== x.source.id && !vertexOf(x.destination)).map((x) => x.source.id),
+    );
+    const handlers = importHandlers({
+      vertices,
+      edges,
+      unmanagedOut,
+      ports: new Set([IN, OUT]),
+      props: nonDefaultProps,
+      draft,
+      usedHere: new Set(),
+      scopeKey,
+      catalog,
+    });
+    const sinkOf = handlers.entrySink;
+
+    const visited = new Set<string>();
+    const nodeOf = new Map<string, FlowNode>();
+    const groupReachesExit = new Map<string, boolean>();
+    let reachesExit = false;
+    const pos = (v: string) => comps.get(v)?.position ?? { x: 0, y: 0 };
+    const byPosition = (a: string, b: string) => pos(a).y - pos(b).y || pos(a).x - pos(b).x;
+    const usable = (v: string) => vertices.has(v) && !visited.has(v) && !handlers.members.has(v);
+
+    /** Quanti vertici ancora liberi si raggiungono da v (per scegliere il percorso principale). */
+    const reach = (v: string) => {
+      const seen = new Set<string>([v]);
+      const stack = [v];
+      while (stack.length) for (const e of outEdges(stack.pop()!)) if (!seen.has(e.to) && usable(e.to)) seen.add(e.to), stack.push(e.to);
+      return seen.size;
+    };
+
+    /** Destinazione "principale" di un vertice: la connessione con la relationship più importante. */
+    const chooseMain = (v: string, allowOut: boolean): Edge | undefined => {
+      const cands = outEdges(v).filter((e) => usable(e.to) || (allowOut && e.to === OUT));
+      // Prima le relationship "di successo" (success, response, ...); a parità vince il percorso più lungo.
+      const score = (e: Edge) => (e.conn.rels.length ? Math.min(50, ...e.conn.rels.map(mainPriority)) : 0);
+      const length = (e: Edge) => (e.to === OUT ? 0 : reach(e.to));
+      cands.sort((a, b) => score(a) - score(b) || length(b) - length(a) || (a.to === OUT ? 1 : b.to === OUT ? -1 : byPosition(a.to, b.to)));
+      return cands[0];
+    };
+
+    const keyIn = (v: string) => (v === OUT ? `${groupUid}:out` : sinkOf.has(v) ? `${scopeKey}:sink:${sinkOf.get(v)!.id}` : inKey(nodeOf.get(v)!));
+    const keyOut = (v: string) => (v === IN ? `${groupUid}:in` : outKey(nodeOf.get(v)!));
+
+    const makeNode = (v: string): FlowNode => {
+      const c = vertices.get(v)!;
+      let node: FlowNode;
+      if (c.kind === 'processor') {
+        const def = catalog.processor({ type: c.type, bundle: c.bundle });
+        const base = new Set(def?.relationships.map((r) => r.name) ?? []);
+        node = {
+          uid: newId(),
+          kind: 'processor',
+          name: c.name,
+          ref: { type: c.type, bundle: c.bundle },
+          mainRels: [],
+          extraRels: c.relationships.map((r) => r.name).filter((r) => !base.has(r)),
+          overrides: {},
+          branches: [],
+          properties: nonDefaultProps(c),
+          scheduling: { ...c.scheduling },
+          touched: [],
+        } satisfies ProcessorNode;
+      } else if (c.kind === 'funnel') node = { uid: newId(), kind: 'funnel', name: 'Funnel' };
+      else {
+        const g: GroupNode = { uid: newId(), kind: 'group', name: c.name, chain: [], lanes: [] };
+        const inner = importScope(s.children[c.id], g.uid, g.uid, undefined);
+        g.chain = inner.chain;
+        g.lanes = inner.lanes;
+        groupReachesExit.set(v, inner.reachesExit);
+        node = g;
+      }
+      nodeOf.set(v, node);
+      bind(node.uid, v);
+      return node;
+    };
+
+    /** Costruisce una catena a partire da un vertice: prima il percorso principale, poi i rami. */
+    const buildChain = (start: string, isMainOfGroup: boolean): FlowNode[] => {
+      const path: string[] = [];
+      const mainEdge = new Map<string, Edge | undefined>();
+      let v: string | undefined = start;
+      while (v && usable(v)) {
+        visited.add(v);
+        path.push(v);
+        const e = chooseMain(v, isMainOfGroup);
+        mainEdge.set(v, e);
+        v = e && e.to !== OUT ? e.to : undefined;
+      }
+      if (isMainOfGroup && mainEdge.get(path[path.length - 1])?.to === OUT) reachesExit = true;
+      // Ora che il percorso è prenotato, creo i nodi (i gruppi importano il loro interno).
+      const chain = path.map(makeNode);
+
+      path.forEach((vid, i) => {
+        const node = chain[i];
+        const main = mainEdge.get(vid);
+        const isLast = i === path.length - 1;
+        const doneConn = new Set<string>();
+        const assigned = new Set<string>();
+
+        if (main && (!isLast || main.to === OUT)) {
+          if (node.kind === 'processor') node.mainRels = [...main.conn.rels];
+          main.conn.rels.forEach((r) => assigned.add(r));
+          // Un gruppo esce dalla sua porta solo se il suo interno ci arriva: altrimenti la connessione resta com'è.
+          if (node.kind !== 'group' || groupReachesExit.get(vid))
+            bind(connKey({ from: keyOut(vid), to: main.to === OUT ? `${groupUid}:out` : inKey(chain[i + 1]) }), main.conn.id);
+          else warnings.push(`"${node.name}": la porta di uscita non è raggiunta dalla catena principale interna, il collegamento resta com'è.`);
+          doneConn.add(main.conn.id);
+        }
+
+        const seenPairs = new Set<string>();
+        for (const e of [...outEdges(vid), ...edges.filter((x) => x.from === vid && x.to === vid)]) {
+          if (doneConn.has(e.conn.id)) continue;
+          const pairKey = `${e.from}->${e.to}`;
+          const fresh = e.conn.rels.filter((r) => !assigned.has(r));
+          // Stessa relationship (o stesso funnel) verso un'altra destinazione libera: uscita in più, con una copia.
+          if (!seenPairs.has(pairKey) && node.kind !== 'group' && usable(e.to) && (node.kind === 'funnel' || (e.conn.rels.length && !fresh.length))) {
+            seenPairs.add(pairKey);
+            const chainB = buildChain(e.to, false);
+            const b = { uid: newId(), rels: node.kind === 'processor' ? [...e.conn.rels] : [], chain: chainB, copy: true };
+            if (node.kind === 'processor') node.branches.push(b);
+            else (node.branches ??= []).push(b);
+            bind(connKey({ from: node.uid, to: inKey(chainB[0]) }), e.conn.id);
+            continue;
+          }
+          if (seenPairs.has(pairKey) || (node.kind === 'processor' && e.conn.rels.length && !fresh.length)) {
+            warnings.push(`"${node.name}": connessione doppia verso la stessa destinazione, resta com'è.`);
+            if (node.kind === 'processor') fresh.forEach((r) => (node.overrides[r] = { kind: 'keep' }));
+            continue;
+          }
+          seenPairs.add(pairKey);
+          fresh.forEach((r) => assigned.add(r));
+
+          if (node.kind !== 'processor') {
+            // Funnel e gruppi hanno una sola uscita: la principale (o un "vai a" se è l'ultimo).
+            if (isLast && !node.goto && nodeOf.has(e.to) && (node.kind !== 'group' || groupReachesExit.get(vid))) {
+              node.goto = nodeOf.get(e.to)!.uid;
+              bind(connKey({ from: keyOut(vid), to: keyIn(e.to) }), e.conn.id);
+            } else warnings.push(`"${node.name}" ha più uscite: le connessioni in più restano com'erano.`);
+            continue;
+          }
+
+          let action: RelAction | 'branch' | undefined;
+          if (e.to === vid) action = { kind: 'self' };
+          else if (sinkOf.has(e.to)) action = { kind: 'sink', sinkId: sinkOf.get(e.to)!.id };
+          else if (e.to === OUT) action = { kind: 'keep' };
+          else if (nodeOf.has(e.to) || visited.has(e.to)) action = nodeOf.has(e.to) ? { kind: 'link', uid: nodeOf.get(e.to)!.uid } : { kind: 'keep' };
+          else action = 'branch';
+
+          if (action === 'branch') {
+            const chainB = buildChain(e.to, false);
+            node.branches.push({ uid: newId(), rels: fresh, chain: chainB });
+            bind(connKey({ from: node.uid, to: inKey(chainB[0]) }), e.conn.id);
+            continue;
+          }
+          for (const r of fresh) node.overrides[r] = action;
+          // Le connessioni verso i gestori si legano alla fine, quando si conoscono tutti i processor.
+          if (action.kind !== 'keep' && action.kind !== 'sink') bind(connKey({ from: node.uid, to: e.to === vid ? node.uid : keyIn(e.to) }), e.conn.id);
+        }
+
+        if (node.kind === 'processor') {
+          const snapP = vertices.get(vid) as SnapProcessor;
+          for (const r of snapP.relationships) {
+            if (assigned.has(r.name) || node.overrides[r.name]) continue;
+            if (keep.get(vid)?.has(r.name)) node.overrides[r.name] = { kind: 'keep' };
+            else node.overrides[r.name] = r.autoTerminate ? { kind: 'terminate' } : { kind: 'open' };
+          }
+        }
+      });
+      return chain;
+    };
+
+    let chain: FlowNode[] = [];
+    const lanes: Lane[] = [];
+    // Ingresso dal gruppo padre: la prima destinazione è la catena principale, le altre restano com'erano.
+    if (entry) {
+      const fromIn = outEdges(IN).sort((a, b) => byPosition(a.to, b.to));
+      const head = fromIn.find((e) => usable(e.to));
+      if (head) {
+        chain = buildChain(head.to, true);
+        bind(connKey({ from: `${groupUid}:in`, to: inKey(chain[0]) }), head.conn.id);
+      }
+      if (fromIn.length > 1) warnings.push(`La porta di ingresso di "${s.name}" ha più destinazioni: tengo solo la prima.`);
+    }
+
+    // Partenze: nodi senza ingressi gestiti; il percorso più lungo diventa la catena principale.
+    const roots = [...vertices.keys()].filter((v) => usable(v) && inSources(v).size === 0).sort(byPosition);
+    if (!chain.length && roots.length) {
+      const best = [...roots].sort((a, b) => reach(b) - reach(a) || byPosition(a, b))[0];
+      chain = buildChain(best, !!groupUid);
+    }
+    for (const r of roots) if (usable(r)) lanes.push({ uid: newId(), chain: buildChain(r, false) });
+    // Cicli senza un inizio: parto dal più in alto rimasto.
+    for (const v of [...vertices.keys()].sort(byPosition)) {
+      if (!usable(v)) continue;
+      if (!chain.length) chain = buildChain(v, !!groupUid);
+      else lanes.push({ uid: newId(), chain: buildChain(v, false) });
+    }
+    handlers.finish((v) => nodeOf.get(v)?.uid, bind);
+    return { chain, lanes, reachesExit };
+  };
+
+  const root = importScope(snap, '', undefined, opts.only);
+  draft.chain = root.chain;
+  draft.lanes = root.lanes;
+
+  // Servizi definiti nel gruppo (quelli dei gruppi superiori restano "esistenti", non si gestiscono da qui).
+  for (const sv of opts.boring?.services ?? []) {
+    if (sv.groupId !== snap.groupId) continue;
+    const descs = catalog.service?.({ type: sv.type, bundle: sv.bundle })?.propertyDescriptors ?? [];
+    const defaults = new Map(descs.map((d) => [d.name, d.defaultValue]));
+    const properties: Record<string, string> = {};
+    for (const [k, v] of Object.entries(sv.properties)) if (v !== null && v !== undefined && defaults.get(k) !== v) properties[k] = v;
+    const uid = newId();
+    draft.services.push({ uid, name: sv.name, ref: { type: sv.type, bundle: sv.bundle }, properties, touched: [], enable: sv.state === 'ENABLED' });
+    bind(`svc:${uid}`, sv.id);
+  }
+  const pctx = opts.boring?.parameterContext;
+  if (pctx) {
+    draft.parameters = {
+      contextName: pctx.name,
+      params: pctx.params.map((p) => ({ name: p.name, value: p.value ?? '', sensitive: p.sensitive, description: p.description, touched: false })),
+      removed: [],
+    };
+    bind('params', pctx.id);
+  }
+  // Le regole globali mandano gli errori al gestore che il flusso ha già (non a un "Errori" nuovo, doppione).
+  const fallback = draft.sinks.find((x) => x.id === 'errors');
+  const imported = draft.sinks.filter((x) => x.id !== 'errors');
+  if (fallback && imported.length) {
+    const uses = new Map<string, number>();
+    walkDraft(draft, (n) => {
+      if (n.kind !== 'processor') return;
+      for (const [rel, a] of Object.entries(n.overrides))
+        if (a.kind === 'sink' && mainPriority(rel) === 100) uses.set(a.sinkId, (uses.get(a.sinkId) ?? 0) + 1);
+    });
+    const best = imported.filter((x) => uses.has(x.id)).sort((a, b) => uses.get(b.id)! - uses.get(a.id)!)[0];
+    if (best && !uses.has('errors')) {
+      for (const r of draft.rules) if (r.action.kind === 'sink' && r.action.sinkId === 'errors') r.action = { kind: 'sink', sinkId: best.id };
+      draft.sinks = draft.sinks.filter((x) => x.id !== 'errors');
+    }
+  }
+  // Le scelte del flusso che coincidono con le regole diventano "segue la regola".
+  dropRedundantOverrides(draft, catalog);
+  return { draft, warnings };
+}
+
+export const describeType = (type: string) => shortType(type);

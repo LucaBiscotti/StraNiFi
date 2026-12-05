@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "StraNiFi",
+  "version": "0.1.0",
+  "description": "Semplifica Apache NiFi: Processor X per costruire i flussi, Highway per testarli.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://*/nifi/*", "http://*/nifi/*"],
+      "js": ["main-world.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://*/nifi/*", "http://*/nifi/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
