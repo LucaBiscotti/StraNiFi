@@ -84,6 +84,15 @@ export interface Branch {
 export interface Lane {
   uid: Uid;
   chain: FlowNode[];
+  /** Solo dentro un gruppo: la catena parte da una porta di ingresso in più, con questo nome. */
+  port?: string;
+}
+
+/** Porta di uscita in più di un process group: dentro ci si arriva con un "vai a", fuori prosegue verso goto. */
+export interface GroupExit {
+  uid: Uid;
+  name: string;
+  goto?: Uid;
 }
 
 export interface Scheduling {
@@ -131,6 +140,8 @@ export interface GroupNode {
   chain: FlowNode[];
   lanes: Lane[];
   goto?: Uid;
+  /** Porte di uscita in più (oltre a "out", che chiude la catena principale). */
+  outs?: GroupExit[];
 }
 
 export type FlowNode = ProcessorNode | FunnelNode | GroupNode;
@@ -456,6 +467,45 @@ export function findChain(draft: StructureDraft, chainId: string): FlowNode[] | 
   return found;
 }
 
+/**
+ * Punti raggiungibili con un "vai a": i nodi, le porte di ingresso in più dei gruppi (dallo scope che contiene il gruppo)
+ * e le porte di uscita in più (da dentro il gruppo).
+ */
+export interface LinkPoint {
+  uid: Uid;
+  name: string;
+  scope: string;
+  kind: 'node' | 'in-port' | 'out-port';
+  node?: FlowNode;
+  /** Gruppo a cui appartiene la porta. */
+  group?: GroupNode;
+}
+
+export const lanePortKey = (g: Pick<GroupNode, 'uid'>, lane: Pick<Lane, 'uid'>) => `${g.uid}:in:${lane.uid}`;
+export const exitPortKey = (g: Pick<GroupNode, 'uid'>, x: Pick<GroupExit, 'uid'>) => `${g.uid}:out:${x.uid}`;
+
+export function linkPoints(draft: Pick<StructureDraft, 'chain' | 'lanes'>): LinkPoint[] {
+  const out: LinkPoint[] = [];
+  const index = (chains: FlowNode[][], scope: string) => {
+    for (const chain of chains)
+      for (const n of chain) {
+        out.push({ uid: n.uid, name: n.name, scope, kind: 'node', node: n });
+        if (n.kind === 'group') {
+          for (const l of n.lanes) if (l.port !== undefined) out.push({ uid: l.uid, name: `${n.name} › ${l.port}`, scope, kind: 'in-port', group: n });
+          for (const x of n.outs ?? []) out.push({ uid: x.uid, name: `porta ${x.name}`, scope: n.uid, kind: 'out-port', group: n });
+          index([n.chain, ...n.lanes.map((l) => l.chain)], n.uid);
+        } else index(branchesOf(n).map((b) => b.chain), scope);
+      }
+  };
+  index(rootChains(draft), '');
+  return out;
+}
+
+/** Nome da mostrare per il bersaglio di un "vai a" (nodo o porta). */
+export function linkName(draft: Pick<StructureDraft, 'chain' | 'lanes'>, uid: Uid): string | undefined {
+  return linkPoints(draft).find((p) => p.uid === uid)?.name;
+}
+
 /** Scope di ogni nodo: '' per la radice, uid del gruppo per i nodi dentro un gruppo. */
 export function nodeScopes(draft: Pick<StructureDraft, 'chain' | 'lanes'>): Map<Uid, string> {
   const out = new Map<Uid, string>();
@@ -508,13 +558,13 @@ export function uniqueName(draft: StructureDraft, base: string): string {
 }
 
 /** Toglie i riferimenti "vai a" verso nodi che non esistono più. */
-function dropDanglingLinks(draft: StructureDraft) {
-  const alive = new Set<string>();
-  walkDraft(draft, (n) => alive.add(n.uid));
+export function dropDanglingLinks(draft: StructureDraft) {
+  const alive = new Set(linkPoints(draft).map((p) => p.uid));
   walkDraft(draft, (n) => {
     if (n.kind === 'processor') {
       for (const [rel, a] of Object.entries(n.overrides)) if (a.kind === 'link' && !alive.has(a.uid)) delete n.overrides[rel];
     } else if (n.goto && !alive.has(n.goto)) delete n.goto;
+    if (n.kind === 'group') for (const x of n.outs ?? []) if (x.goto && !alive.has(x.goto)) delete x.goto;
   });
 }
 
@@ -522,9 +572,9 @@ export function removeNode(draft: StructureDraft, uid: Uid) {
   const loc = findNode(draft, uid);
   if (!loc) return;
   loc.chain.splice(loc.index, 1);
-  // Una lane rimasta vuota sparisce.
+  // Una lane rimasta vuota sparisce (non quelle che partono da una porta del gruppo).
   draft.lanes = draft.lanes.filter((l) => l.chain.length);
-  walkDraft(draft, (n) => n.kind === 'group' && (n.lanes = n.lanes.filter((l) => l.chain.length)));
+  walkDraft(draft, (n) => n.kind === 'group' && (n.lanes = n.lanes.filter((l) => l.chain.length || l.port !== undefined)));
   dropDanglingLinks(draft);
 }
 
@@ -553,7 +603,10 @@ export function ungroup(draft: StructureDraft, uid: Uid) {
   if (!loc || loc.node.kind !== 'group') return;
   loc.chain.splice(loc.index, 1, ...loc.node.chain);
   // Le lane interne diventano lane dello scope che conteneva il gruppo (se è la radice) o si perdono in coda.
-  if (rootChains(draft).includes(loc.chain)) draft.lanes.push(...loc.node.lanes);
+  // Le porte in più spariscono con il gruppo: i "vai a" verso di loro vengono tolti.
+  const lanes = loc.node.lanes.filter((l) => l.chain.length).map((l) => ({ uid: l.uid, chain: l.chain }));
+  if (rootChains(draft).includes(loc.chain)) draft.lanes.push(...lanes);
+  dropDanglingLinks(draft);
 }
 
 /** Assegna una relationship: principale, a un ramo (esistente o nuovo), alla regola globale o a un'azione. */

@@ -145,6 +145,41 @@ test('import: rami, gruppo con porte e ingresso aggiuntivo', () => {
   assert.equal(imported.chain[2].kind, 'group');
 });
 
+test('gruppo con più porte: ingresso in più, uscita in più, andata e ritorno', () => {
+  const d = defaultDraft();
+  const a = proc('UpdateAttribute', 'A');
+  d.chain = [proc('GenerateFlowFile'), a, proc('PutFile')];
+  groupNodes(d, [a.uid], 'Multi');
+  const g = d.chain[1];
+  assert.equal(g.kind, 'group');
+  if (g.kind !== 'group') return;
+  // Dentro: B parte dalla porta "secondo" e va alla porta di uscita "scarti".
+  const b = proc('UpdateAttribute', 'B');
+  b.mainRels = [];
+  g.outs = [{ uid: 'x1', name: 'scarti' }];
+  b.overrides.success = { kind: 'link', uid: 'x1' };
+  g.lanes.push({ uid: 'l1', port: 'secondo', chain: [b] });
+  // Fuori: una seconda sorgente entra dalla porta "secondo"; "scarti" va a un LogAttribute.
+  const gen2 = proc('GenerateFlowFile', 'Sorgente 2');
+  gen2.mainRels = [];
+  gen2.overrides.success = { kind: 'link', uid: 'l1' };
+  const log = proc('LogAttribute', 'Scarti');
+  g.outs[0].goto = log.uid;
+  d.lanes.push({ uid: 'lane1', chain: [gen2] }, { uid: 'lane2', chain: [log] });
+
+  const plan = compile(d, catalog);
+  const ports = plan.components.filter((c) => c.kind.endsWith('-port')).map((c) => `${c.kind}:${c.name}`).sort();
+  assert.deepEqual(ports, ['input-port:in', 'input-port:secondo', 'output-port:out', 'output-port:scarti']);
+  const { imported, warnings } = roundTrip(d);
+  assert.deepEqual(warnings, []);
+  const g2 = imported.chain[1];
+  assert.equal(g2.kind, 'group');
+  if (g2.kind !== 'group') return;
+  assert.deepEqual(g2.lanes.map((l) => l.port), ['secondo']);
+  assert.deepEqual(g2.outs?.map((x) => x.name), ['scarti']);
+  assert.ok(g2.outs?.[0].goto, 'la porta di uscita in più prosegue fuori');
+});
+
 test('import: flusso che si ricongiunge diventa un "vai a"', () => {
   const d = defaultDraft();
   const route = proc('RouteOnAttribute', 'Smista');

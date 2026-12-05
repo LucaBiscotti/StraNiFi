@@ -339,7 +339,7 @@ Cambiano solo le posizioni.`)) return;
             // Una lane appena aggiunta e lasciata vuota sparisce.
             update((d) => {
               d.lanes = d.lanes.filter((l) => l.chain.length);
-              walkDraft(d, (n) => n.kind === 'group' && (n.lanes = n.lanes.filter((l) => l.chain.length)));
+              walkDraft(d, (n) => n.kind === 'group' && (n.lanes = n.lanes.filter((l) => l.chain.length || l.port !== undefined)));
             });
           }}
         />

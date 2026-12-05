@@ -8,10 +8,15 @@ import { GROUPING_LABEL, SinkEditor, sinkSummary } from './SinkEditor.tsx';
 import { shortType } from '../../nifi/types.ts';
 import {
   addCopyBranch,
+  dropDanglingLinks,
   DYNAMIC_REL_FROM_PROPERTY,
   DYNAMIC_REL_PLACEHOLDER,
   findNode,
   groupNodes,
+  exitPortKey,
+  lanePortKey,
+  linkName,
+  linkPoints,
   moveNode,
   newId,
   nodeScopes,
@@ -27,6 +32,8 @@ import {
   type Branch,
   type FlowNode,
   type FunnelNode,
+  type GroupNode,
+  type LinkPoint,
   type ProcessorNode,
   type RelRule,
   type RuleUser,
@@ -63,7 +70,7 @@ export function actionLabel(a: RelAction, draft: StructureDraft): string {
     case 'keep':
       return 'gestita fuori da StraNiFi';
     case 'link':
-      return 'vai a ' + (findNode(draft, a.uid)?.node.name ?? '?');
+      return 'vai a ' + (linkName(draft, a.uid) ?? '?');
     case 'sink':
       return '→ ' + (draft.sinks.find((s) => s.id === a.sinkId)?.name ?? '?');
   }
@@ -77,18 +84,19 @@ const decodeAction = (v: string): RelAction =>
       ? { kind: 'link', uid: v.slice(5) }
       : ({ kind: v } as RelAction);
 
-/** Nodi raggiungibili con un "vai a": stesso scope (process group), escluso il nodo stesso. */
-function linkTargets(draft: StructureDraft, uid: string): FlowNode[] {
-  const scopes = nodeScopes(draft);
-  const mine = scopes.get(uid);
-  const out: FlowNode[] = [];
-  walkDraft(draft, (n) => n.uid !== uid && scopes.get(n.uid) === mine && out.push(n));
-  return out;
+/**
+ * Punti raggiungibili con un "vai a" dallo scope di un nodo (process group): gli altri nodi,
+ * le porte di ingresso in più dei gruppi figli e le porte di uscita in più del gruppo che lo contiene.
+ */
+function linkTargets(draft: StructureDraft, uid: string, scope?: string): LinkPoint[] {
+  const mine = scope ?? nodeScopes(draft).get(uid);
+  return linkPoints(draft).filter((p) => p.uid !== uid && p.scope === mine);
 }
 
-const kindIcon = (n: FlowNode) => (n.kind === 'funnel' ? '⏷ ' : n.kind === 'group' ? '▣ ' : '');
+const kindIcon = (n: LinkPoint) =>
+  n.kind === 'in-port' ? '⇥ ' : n.kind === 'out-port' ? '⇤ ' : n.node?.kind === 'funnel' ? '⏷ ' : n.node?.kind === 'group' ? '▣ ' : '';
 
-function ActionOptions({ draft, withNext, links, withKeep }: { draft: StructureDraft; withNext?: boolean; links?: FlowNode[]; withKeep?: boolean }) {
+function ActionOptions({ draft, withNext, links, withKeep }: { draft: StructureDraft; withNext?: boolean; links?: LinkPoint[]; withKeep?: boolean }) {
   return (
     <>
       <option value="terminate">✕ termina</option>
@@ -280,6 +288,108 @@ function ProcessorPanel({ node, onOpenLife, ...c }: Common & { node: ProcessorNo
   );
 }
 
+/** Porte in più di un gruppo: ingressi (ognuno con la sua catena) e uscite (con il loro "vai a" fuori dal gruppo). */
+function GroupPorts({ node, draft, update }: { node: GroupNode; draft: StructureDraft; update: Update }) {
+  const edit = (fn: (g: GroupNode) => void) =>
+    update((d) => {
+      const g = findNode(d, node.uid)?.node;
+      if (g?.kind !== 'group') return;
+      fn(g);
+      dropDanglingLinks(d);
+    });
+  const outside = linkTargets(draft, node.uid);
+  const ins = node.lanes.filter((l) => l.port !== undefined);
+  const outs = node.outs ?? [];
+  const onNiFi = (key: string) => !!draft.bindings[key];
+  const fixedName = "Esiste già su NiFi: il nome della porta si cambia da NiFi";
+  return (
+    <>
+      <h3>Porte in più</h3>
+      <p class="muted" style={{ marginTop: 0 }}>
+        Oltre a "in" e "out" della catena principale. Una porta di ingresso in più apre un'altra catena dentro il gruppo: da fuori ci
+        si arriva con "vai a". A una porta di uscita in più si arriva da dentro con "vai a"; da lì il flusso prosegue fuori, dove scegli.
+      </p>
+      {ins.map((l) => (
+        <div class="row" key={l.uid}>
+          <span title="Porta di ingresso">⇥</span>
+          <input
+            type="text"
+            class="grow"
+            value={l.port}
+            disabled={onNiFi(lanePortKey(node, l))}
+            title={onNiFi(lanePortKey(node, l)) ? fixedName : "Nome della porta di ingresso"}
+            onInput={(e) => edit((g) => { const x = g.lanes.find((y) => y.uid === l.uid); if (x) x.port = val(e); })}
+          />
+          <button
+            class="btn small danger"
+            title="Togli la porta: la sua catena resta dentro il gruppo come ingresso libero"
+            onClick={() =>
+              edit((g) => {
+                for (const x of g.lanes) if (x.uid === l.uid) delete x.port;
+                g.lanes = g.lanes.filter((x) => x.chain.length || x.port !== undefined);
+              })
+            }
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      {outs.map((x) => (
+        <div class="row" key={x.uid}>
+          <span title="Porta di uscita">⇤</span>
+          <input
+            type="text"
+            value={x.name}
+            style={{ width: '8em' }}
+            disabled={onNiFi(exitPortKey(node, x))}
+            title={onNiFi(exitPortKey(node, x)) ? fixedName : "Nome della porta di uscita"}
+            onInput={(e) => edit((g) => { const y = g.outs?.find((z) => z.uid === x.uid); if (y) y.name = val(e); })}
+          />
+          <select
+            class="grow"
+            value={x.goto ?? ''}
+            title="Dove prosegue il flusso, fuori dal gruppo"
+            onChange={(e) =>
+              edit((g) => {
+                const y = g.outs?.find((z) => z.uid === x.uid);
+                if (!y) return;
+                const v = val(e);
+                if (v) y.goto = v;
+                else delete y.goto;
+              })
+            }
+          >
+            <option value="">fuori: non collegata</option>
+            {outside.map((n) => (
+              <option value={n.uid} key={n.uid}>
+                → {kindIcon(n)}
+                {n.name}
+              </option>
+            ))}
+          </select>
+          <button class="btn small danger" title="Togli la porta di uscita" onClick={() => edit((g) => (g.outs = g.outs?.filter((z) => z.uid !== x.uid)))}>
+            ✕
+          </button>
+        </div>
+      ))}
+      <div class="row">
+        <button
+          class="btn small"
+          onClick={() => edit((g) => g.lanes.push({ uid: newId(), chain: [], port: `in ${ins.length + 2}` }))}
+        >
+          + Porta di ingresso
+        </button>
+        <button
+          class="btn small"
+          onClick={() => edit((g) => (g.outs ??= []).push({ uid: newId(), name: `out ${outs.length + 2}` }))}
+        >
+          + Porta di uscita
+        </button>
+      </div>
+    </>
+  );
+}
+
 function NodeActions({ uid, update, bound, onDeleted }: { uid: string; update: Update; bound: boolean; onDeleted?: () => void }) {
   return (
     <>
@@ -399,6 +509,7 @@ export function SelectionPanel(
           </button>
         </>
       )}
+      {node.kind === 'group' && <GroupPorts node={node} draft={draft} update={update} />}
       {node.kind === 'group' && (
         <button class="btn" onClick={() => update((d) => ungroup(d, node.uid))}>
           Sciogli il gruppo

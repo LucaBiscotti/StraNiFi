@@ -428,6 +428,48 @@ await expectNoop(r, 'dopo aver tolto i servizi');
   await expectNoop(m, 'sposta: fuori, di nuovo');
 }
 
+// ---- 5f. process group con più porte di ingresso e di uscita
+{
+  const m = defaultDraft();
+  m.name = 'StraNiFi porte';
+  const a = node('UpdateAttribute', 'Principale');
+  m.chain = [node('GenerateFlowFile', 'Sorgente A'), a, node('LogAttribute', 'Dopo')];
+  assert.equal(groupNodes(m, [a.uid], 'Multi'), undefined);
+  const g = m.chain[1];
+  assert.ok(g.kind === 'group');
+  const side = node('UpdateAttribute', 'Laterale');
+  side.mainRels = [];
+  g.outs = [{ uid: 'x-scarti', name: 'scarti' }];
+  side.overrides.success = { kind: 'link', uid: 'x-scarti' };
+  g.lanes.push({ uid: 'l-secondo', port: 'secondo', chain: [side] });
+  const gen2 = node('GenerateFlowFile', 'Sorgente B');
+  gen2.mainRels = [];
+  gen2.overrides.success = { kind: 'link', uid: 'l-secondo' };
+  const log = node('LogAttribute', 'Scarti');
+  g.outs[0].goto = log.uid;
+  m.lanes.push({ uid: 'lb', chain: [gen2] }, { uid: 'lc', chain: [log] });
+  await apply(m, 'porte: creazione');
+  await expectNoop(m, 'porte: di nuovo');
+  const inner = await fetchSnapshot(api, m.bindings[g.uid]);
+  const names = (kind: string) => inner.components.filter((c) => c.kind === kind).map((c) => c.name).sort();
+  assert.deepEqual(names('input-port'), ['in', 'secondo']);
+  assert.deepEqual(names('output-port'), ['out', 'scarti']);
+  const back = importSnapshot(await fetchSnapshot(api, m.target!.groupId), catalog, { nifiVersion: version });
+  assert.ok(!back.warnings.some((w) => /porte|porta/.test(w)), back.warnings.join(' | '));
+  const g2 = back.draft.chain.find((n) => n.kind === 'group');
+  assert.ok(g2 && g2.kind === 'group');
+  assert.deepEqual(g2.lanes.map((l) => l.port), ['secondo']);
+  assert.deepEqual(g2.outs?.map((x) => x.name), ['scarti']);
+  await expectNoop(back.draft, 'porte: reimportato');
+  // una porta di uscita nuova sul gruppo importato, collegata al LogAttribute "Dopo"
+  const dopo = back.draft.chain.find((n) => n.name === 'Dopo')!;
+  (g2.outs ??= []).push({ uid: 'x-nuova', name: 'nuova', goto: dopo.uid });
+  await apply(back.draft, 'porte: porta di uscita nuova');
+  const inner2 = await fetchSnapshot(api, back.draft.bindings[g2.uid]);
+  assert.ok(inner2.components.some((c) => c.kind === 'output-port' && c.name === 'nuova'));
+  await expectNoop(back.draft, 'porte: nuova, di nuovo');
+}
+
 // ---- 6. rollback in creazione
 const bad = defaultDraft();
 bad.name = 'StraNiFi rollback';

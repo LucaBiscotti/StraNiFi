@@ -21,11 +21,14 @@ import {
   type Topology,
 } from './handlers.ts';
 import {
-  branchesOf,
+  exitPortKey,
+  lanePortKey,
+  linkPoints,
   relsOf,
   resolveRel,
   type Branch,
   type FlowNode,
+  type GroupExit,
   type Lane,
   type ProcessorNode,
   type RelAction,
@@ -103,17 +106,17 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
   const endNeeded = new Set<string>(); // fine-catena (funnel o porta di uscita) effettivamente usati
   const bound = (key: string) => !!draft.bindings?.[key];
 
-  // In quale scope sta ogni nodo, e come ci si entra (per i "vai a").
-  const nodeScope = new Map<string, { scope: string; node: FlowNode }>();
-  const indexScope = (chains: FlowNode[][], scope: string) => {
-    for (const chain of chains)
-      for (const n of chain) {
-        nodeScope.set(n.uid, { scope, node: n });
-        if (n.kind === 'group') indexScope([n.chain, ...n.lanes.map((l) => l.chain)], n.uid);
-        else indexScope(branchesOf(n).map((b) => b.chain), scope);
-      }
-  };
-  indexScope([draft.chain, ...draft.lanes.map((l) => l.chain)], '');
+  // In quale scope sta ogni punto raggiungibile con un "vai a", e come ci si entra.
+  const nodeScope = new Map<string, { scope: string; name: string; key: string }>();
+  for (const p of linkPoints(draft)) {
+    const key =
+      p.kind === 'node'
+        ? inKey(p.node!)
+        : p.kind === 'in-port'
+          ? lanePortKey(p.group!, { uid: p.uid })
+          : exitPortKey(p.group!, { uid: p.uid });
+    nodeScope.set(p.uid, { scope: p.scope, name: p.name, key });
+  }
 
   const add = (c: PlanComponent) => {
     plan.components.push(c);
@@ -139,10 +142,10 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
     const t = nodeScope.get(uid);
     if (!t) return { kind: 'open' };
     if (t.scope !== scope) {
-      warn(`"${fromName}" punta a "${t.node.name}" che sta in un altro process group: collegamento ignorato.`);
+      warn(`"${fromName}" punta a "${t.name}" che sta in un altro process group: collegamento ignorato.`);
       return { kind: 'open' };
     }
-    return { kind: 'key', key: inKey(t.node) };
+    return { kind: 'key', key: t.key };
   };
 
   // Gestori: chi li usa e quali componenti servono, per process group.
@@ -207,20 +210,35 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
     minCol: number;
   }
 
-  const doScope = (chain: FlowNode[], lanes: Lane[], scope: string, chainId: string, exit: Exit, entryKey?: string) => {
+  const doScope = (chain: FlowNode[], lanes: Lane[], scope: string, chainId: string, exit: Exit, entryKey?: string, outs: GroupExit[] = []) => {
     const st: ScopeState = { scope, userY: new Map(), minCol: 0 };
-    let y = 0;
+    const PORT = DIM['input-port'];
     const mainCol = leftColsOf(chain);
+    const lanePorts = scope ? lanes.filter((l) => l.port !== undefined) : [];
     if (entryKey) {
-      add({ key: entryKey, scope, kind: 'input-port', name: 'in', position: { x: colX(mainCol) - DIM['input-port'].w / 2, y } });
-      y += DIM['input-port'].h + GAP;
+      add({ key: entryKey, scope, kind: 'input-port', name: 'in', position: { x: colX(mainCol) - PORT.w / 2, y: 0 } });
       const head = chain.length ? { kind: 'key' as const, key: inKey(chain[0]) } : exitTarget(chainId, exit);
       if (head.kind === 'key') connect(scope, entryKey, head.key, []);
     }
-    const top = y;
+    // Le porte di ingresso stanno tutte sulla prima riga, sopra la loro catena.
+    const top = entryKey || lanePorts.length ? PORT.h + GAP : 0;
     let nextCol = doChain(chain, st, chainId, 0, top, exit, !!entryKey).cols;
     // Altri ingressi: affiancati a destra, partono dalla stessa altezza.
-    for (const lane of lanes) nextCol += doChain(lane.chain, st, lane.uid, nextCol, top, { kind: 'policy' }, false).cols;
+    for (const lane of lanes) {
+      const fromPort = !!scope && lane.port !== undefined;
+      const r = doChain(lane.chain, st, lane.uid, nextCol, top, { kind: 'policy' }, fromPort);
+      if (fromPort) {
+        const key = lanePortKey({ uid: scope }, lane);
+        add({ key, scope, kind: 'input-port', name: lane.port || 'in', position: { x: colX(r.mainCol) - PORT.w / 2, y: 0 } });
+        if (lane.chain.length) connect(scope, key, inKey(lane.chain[0]), []);
+      }
+      nextCol += r.cols;
+    }
+    // Porte di uscita in più: in fila a destra, sulla prima riga.
+    for (const x of outs) {
+      add({ key: exitPortKey({ uid: scope }, x), scope, kind: 'output-port', name: x.name || 'out', position: { x: colX(nextCol) - PORT.w / 2, y: 0 } });
+      nextCol++;
+    }
 
     // Tappe condivise o a gruppi: una colonna per tappa, a sinistra di tutto, all'altezza di chi le usa.
     let col = st.minCol - 1;
@@ -314,8 +332,13 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
         const innerExit: Exit =
           isLast && exit.kind === 'policy' && !node.goto ? { kind: 'policy' } : { kind: 'port', key: outKey(node) };
         // La porta di ingresso serve se qualcuno ci arriva o se esiste già su NiFi.
-        doScope(node.chain, node.lanes, node.uid, node.uid, innerExit, fed || bound(inKey(node)) ? inKey(node) : undefined);
+        doScope(node.chain, node.lanes, node.uid, node.uid, innerExit, fed || bound(inKey(node)) ? inKey(node) : undefined, node.outs);
         if (innerExit.kind === 'port' && endNeeded.has(outKey(node)) && t.kind === 'key') connect(st.scope, outKey(node), t.key, []);
+        // Le porte di uscita in più proseguono dove dice il loro "vai a".
+        for (const x of node.outs ?? []) {
+          const tx = x.goto ? linkTarget(`${node.name} › ${x.name}`, st.scope, x.goto) : undefined;
+          if (tx?.kind === 'key') connect(st.scope, exitPortKey(node, x), tx.key, []);
+        }
         y += d.h + GAP;
         return;
       }

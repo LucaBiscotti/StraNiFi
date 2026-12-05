@@ -5,7 +5,9 @@
 // - le altre destinazioni ancora libere diventano rami, quelle già incontrate diventano "vai a";
 // - un componente finale raggiunto da più processor diventa un gestore condiviso;
 // - i nodi senza ingressi diventano altri ingressi (lane);
-// - quello che non si riesce a rappresentare (porte multiple, componenti non selezionati, connessioni doppie)
+// - nei gruppi con più porte, una porta per lato è quella principale ("in"/"out" della catena), le altre
+//   diventano ingressi del gruppo (lane con porta) e uscite in più (GroupExit, con il loro "vai a" fuori);
+// - quello che non si riesce a rappresentare (componenti non selezionati, connessioni doppie)
 //   resta fuori dalla bozza: non viene legato, quindi la sincronizzazione non lo toccherà mai.
 
 import type { CatalogLike } from '../nifi/catalog.ts';
@@ -16,10 +18,13 @@ import { importHandlers } from './import-handlers.ts';
 import {
   defaultDraft,
   dropRedundantOverrides,
+  exitPortKey,
+  lanePortKey,
   mainPriority,
   walkDraft,
   newId,
   type FlowNode,
+  type GroupExit,
   type GroupNode,
   type Lane,
   type ProcessorNode,
@@ -43,6 +48,18 @@ export interface ImportResult {
 
 const IN = '#in';
 const OUT = '#out';
+/** Vertice finto per una porta in più (di questo gruppo o di un gruppo figlio). */
+const PSEUDO = 'P:';
+
+/** Porte principali di un gruppo: l'unica, oppure quella chiamata "in"/"out", oppure la più in alto a sinistra. */
+export function mainPorts(s: Snapshot): { in?: string; out?: string } {
+  const pick = (kind: 'input-port' | 'output-port', name: string) => {
+    const ports = s.components.filter((c) => c.kind === kind);
+    const byPos = [...ports].sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+    return (ports.find((p) => p.name.trim().toLowerCase() === name) ?? byPos[0])?.id;
+  };
+  return { in: pick('input-port', 'in'), out: pick('output-port', 'out') };
+}
 
 export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: ImportOptions): ImportResult {
   const draft = defaultDraft();
@@ -52,6 +69,11 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
   draft.target = { groupId: snap.groupId, name: snap.name, nifiVersion: opts.nifiVersion };
   const warnings: string[] = [];
   const bind = (key: string, id: string) => (draft.bindings[key] = id);
+  // uid della bozza per id NiFi: fissati in anticipo, così un "vai a" può puntare a qualcosa che non è ancora stato creato.
+  const uids = new Map<string, string>();
+  const uidFor = (id: string) => uids.get(id) ?? (uids.set(id, newId()), uids.get(id)!);
+  /** Porte di uscita in più, per id NiFi della porta (il loro "vai a" si decide nel gruppo padre). */
+  const exitsById = new Map<string, GroupExit>();
 
   /** Valori non di default di un processor (quelli che vale la pena mostrare e conservare). */
   const nonDefaultProps = (p: SnapProcessor): Record<string, string> => {
@@ -66,42 +88,62 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
     return out;
   };
 
+  const byPos = (a: SnapComponent, b: SnapComponent) => a.position.y - b.position.y || a.position.x - b.position.x;
   const importScope = (
     s: Snapshot,
     scopeKey: string,
     groupUid: string | undefined,
     only: Set<string> | undefined,
-  ): { chain: FlowNode[]; lanes: Lane[]; reachesExit: boolean } => {
+  ): { chain: FlowNode[]; lanes: Lane[]; reachesExit: boolean; outs: GroupExit[] } => {
     const comps = new Map(s.components.map((c) => [c.id, c]));
-    const inPorts = s.components.filter((c) => c.kind === 'input-port');
-    const outPorts = s.components.filter((c) => c.kind === 'output-port');
-    // Porte del gruppo: le gestiamo solo nei gruppi interni con al massimo una porta per lato.
-    const entry = groupUid && inPorts.length === 1 ? inPorts[0].id : undefined;
-    const exit = groupUid && outPorts.length === 1 ? outPorts[0].id : undefined;
+    const inPorts = s.components.filter((c) => c.kind === 'input-port').sort(byPos);
+    const outPorts = s.components.filter((c) => c.kind === 'output-port').sort(byPos);
+    // Porte del gruppo (solo nei gruppi interni): una principale per lato, le altre "in più".
+    const main = groupUid ? mainPorts(s) : {};
+    const entry = main.in;
+    const exit = main.out;
     if (entry) bind(`${groupUid}:in`, entry);
     if (exit) bind(`${groupUid}:out`, exit);
+    const extraIn = groupUid ? inPorts.filter((p) => p.id !== entry) : [];
+    const extraOut = groupUid ? outPorts.filter((p) => p.id !== exit) : [];
+    const outs: GroupExit[] = extraOut.map((p) => {
+      const x: GroupExit = { uid: uidFor(p.id), name: p.name };
+      exitsById.set(p.id, x);
+      bind(exitPortKey({ uid: groupUid! }, x), p.id);
+      return x;
+    });
 
-    // Vertici gestiti: processor, funnel, gruppi "semplici".
+    // Vertici gestiti: processor, funnel, gruppi.
     const vertices = new Map<string, SnapComponent>();
     for (const c of s.components) {
       if (only && !only.has(c.id)) continue;
       if (c.kind === 'processor' || c.kind === 'funnel') vertices.set(c.id, c);
-      if (c.kind === 'group') {
-        const child = s.children[c.id];
-        const ins = child?.components.filter((x) => x.kind === 'input-port').length ?? 0;
-        const outs = child?.components.filter((x) => x.kind === 'output-port').length ?? 0;
-        if (child && ins <= 1 && outs <= 1) vertices.set(c.id, c);
-        else warnings.push(`Il process group "${c.name}" ha più porte di ingresso o di uscita: resta com'è, fuori dalla bozza.`);
-      }
+      if (c.kind === 'group' && s.children[c.id]) vertices.set(c.id, c);
     }
+    const childMain = new Map([...vertices.values()].filter((c) => c.kind === 'group').map((c) => [c.id, mainPorts(s.children[c.id])]));
 
+    /** Porte in più come vertici finti: chiave nel piano e uid della bozza (per i "vai a"). */
+    const pseudo = new Map<string, { key: string; uid: string; portId: string; groupId: string }>();
+    const pseudoOf = (portId: string, key: string, groupId: string) => {
+      const v = PSEUDO + portId;
+      pseudo.set(v, { key, uid: uidFor(portId), portId, groupId });
+      return v;
+    };
     const vertexOf = (ep: SnapConnection['source']): string | undefined => {
       if (ep.groupId === s.groupId) {
         if (ep.id === entry) return IN;
         if (ep.id === exit) return OUT;
+        if (extraIn.some((p) => p.id === ep.id)) return pseudoOf(ep.id, lanePortKey({ uid: groupUid! }, { uid: uidFor(ep.id) }), s.groupId);
+        if (extraOut.some((p) => p.id === ep.id)) return pseudoOf(ep.id, exitPortKey({ uid: groupUid! }, { uid: uidFor(ep.id) }), s.groupId);
         return vertices.has(ep.id) ? ep.id : undefined;
       }
-      return vertices.has(ep.groupId) ? ep.groupId : undefined; // porta di un gruppo figlio
+      // Porta di un gruppo figlio: la principale vale come il gruppo, le altre sono vertici finti.
+      const m = childMain.get(ep.groupId);
+      if (!m) return undefined;
+      if (ep.id === m.in || ep.id === m.out) return ep.groupId;
+      const kind = s.children[ep.groupId].components.find((c) => c.id === ep.id)?.kind;
+      const g = { uid: uidFor(ep.groupId) };
+      return pseudoOf(ep.id, kind === 'input-port' ? lanePortKey(g, { uid: uidFor(ep.id) }) : exitPortKey(g, { uid: uidFor(ep.id) }), ep.groupId);
     };
 
     interface Edge {
@@ -134,7 +176,7 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
       vertices,
       edges,
       unmanagedOut,
-      ports: new Set([IN, OUT]),
+      ports: new Set([IN, OUT, ...pseudo.keys()]),
       props: nonDefaultProps,
       draft,
       usedHere: new Set(),
@@ -169,7 +211,14 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
       return cands[0];
     };
 
-    const keyIn = (v: string) => (v === OUT ? `${groupUid}:out` : sinkOf.has(v) ? `${scopeKey}:sink:${sinkOf.get(v)!.id}` : inKey(nodeOf.get(v)!));
+    const keyIn = (v: string) =>
+      v === OUT
+        ? `${groupUid}:out`
+        : pseudo.has(v)
+          ? pseudo.get(v)!.key
+          : sinkOf.has(v)
+            ? `${scopeKey}:sink:${sinkOf.get(v)!.id}`
+            : inKey(nodeOf.get(v)!);
     const keyOut = (v: string) => (v === IN ? `${groupUid}:in` : outKey(nodeOf.get(v)!));
 
     const makeNode = (v: string): FlowNode => {
@@ -179,7 +228,7 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
         const def = catalog.processor({ type: c.type, bundle: c.bundle });
         const base = new Set(def?.relationships.map((r) => r.name) ?? []);
         node = {
-          uid: newId(),
+          uid: uidFor(v),
           kind: 'processor',
           name: c.name,
           ref: { type: c.type, bundle: c.bundle },
@@ -191,12 +240,13 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
           scheduling: { ...c.scheduling },
           touched: [],
         } satisfies ProcessorNode;
-      } else if (c.kind === 'funnel') node = { uid: newId(), kind: 'funnel', name: 'Funnel' };
+      } else if (c.kind === 'funnel') node = { uid: uidFor(v), kind: 'funnel', name: 'Funnel' };
       else {
-        const g: GroupNode = { uid: newId(), kind: 'group', name: c.name, chain: [], lanes: [] };
+        const g: GroupNode = { uid: uidFor(v), kind: 'group', name: c.name, chain: [], lanes: [] };
         const inner = importScope(s.children[c.id], g.uid, g.uid, undefined);
         g.chain = inner.chain;
         g.lanes = inner.lanes;
+        if (inner.outs.length) g.outs = inner.outs;
         groupReachesExit.set(v, inner.reachesExit);
         node = g;
       }
@@ -263,8 +313,9 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
 
           if (node.kind !== 'processor') {
             // Funnel e gruppi hanno una sola uscita: la principale (o un "vai a" se è l'ultimo).
-            if (isLast && !node.goto && nodeOf.has(e.to) && (node.kind !== 'group' || groupReachesExit.get(vid))) {
-              node.goto = nodeOf.get(e.to)!.uid;
+            const target = nodeOf.get(e.to)?.uid ?? pseudo.get(e.to)?.uid;
+            if (isLast && !node.goto && target && (node.kind !== 'group' || groupReachesExit.get(vid))) {
+              node.goto = target;
               bind(connKey({ from: keyOut(vid), to: keyIn(e.to) }), e.conn.id);
             } else warnings.push(`"${node.name}" ha più uscite: le connessioni in più restano com'erano.`);
             continue;
@@ -274,6 +325,7 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
           if (e.to === vid) action = { kind: 'self' };
           else if (sinkOf.has(e.to)) action = { kind: 'sink', sinkId: sinkOf.get(e.to)!.id };
           else if (e.to === OUT) action = { kind: 'keep' };
+          else if (pseudo.has(e.to)) action = { kind: 'link', uid: pseudo.get(e.to)!.uid };
           else if (nodeOf.has(e.to) || visited.has(e.to)) action = nodeOf.has(e.to) ? { kind: 'link', uid: nodeOf.get(e.to)!.uid } : { kind: 'keep' };
           else action = 'branch';
 
@@ -301,7 +353,6 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
     };
 
     let chain: FlowNode[] = [];
-    const lanes: Lane[] = [];
     // Ingresso dal gruppo padre: la prima destinazione è la catena principale, le altre restano com'erano.
     if (entry) {
       const fromIn = outEdges(IN).sort((a, b) => byPosition(a.to, b.to));
@@ -311,6 +362,21 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
         bind(connKey({ from: `${groupUid}:in`, to: inKey(chain[0]) }), head.conn.id);
       }
       if (fromIn.length > 1) warnings.push(`La porta di ingresso di "${s.name}" ha più destinazioni: tengo solo la prima.`);
+    }
+    // Porte di ingresso in più: ognuna apre un ingresso del gruppo (lane con porta).
+    const lanes: Lane[] = [];
+    for (const p of extraIn) {
+      const lane: Lane = { uid: uidFor(p.id), chain: [], port: p.name };
+      bind(lanePortKey({ uid: groupUid! }, lane), p.id);
+      const fromP = outEdges(PSEUDO + p.id).sort((a, b) => byPosition(a.to, b.to));
+      const head = fromP.find((e) => usable(e.to));
+      if (head) {
+        lane.chain = buildChain(head.to, false);
+        bind(connKey({ from: lanePortKey({ uid: groupUid! }, lane), to: inKey(lane.chain[0]) }), head.conn.id);
+      }
+      if (fromP.length > (head ? 1 : 0))
+        warnings.push(`La porta "${p.name}" di "${s.name}" va verso nodi già in un'altra catena: quel collegamento resta com'è.`);
+      lanes.push(lane);
     }
 
     // Partenze: nodi senza ingressi gestiti; il percorso più lungo diventa la catena principale.
@@ -326,8 +392,18 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
       if (!chain.length) chain = buildChain(v, !!groupUid);
       else lanes.push({ uid: newId(), chain: buildChain(v, false) });
     }
+    // Uscite in più dei gruppi figli: proseguono verso il loro "vai a".
+    for (const e of edges) {
+      const x = pseudo.has(e.from) ? exitsById.get(pseudo.get(e.from)!.portId) : undefined;
+      if (!x) continue;
+      const target = nodeOf.get(e.to)?.uid ?? pseudo.get(e.to)?.uid;
+      if (target && !x.goto) {
+        x.goto = target;
+        bind(connKey({ from: pseudo.get(e.from)!.key, to: keyIn(e.to) }), e.conn.id);
+      } else warnings.push(`La porta "${x.name}" ha più uscite o va verso un gestore: il collegamento resta com'è.`);
+    }
     handlers.finish((v) => nodeOf.get(v)?.uid, bind);
-    return { chain, lanes, reachesExit };
+    return { chain, lanes, reachesExit, outs };
   };
 
   const root = importScope(snap, '', undefined, opts.only);

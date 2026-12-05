@@ -8,7 +8,7 @@ import type { Catalog } from '../../nifi/catalog.ts';
 import { shortType } from '../../nifi/types.ts';
 import {
   branchesOf,
-  findNode,
+  linkName,
   relsOf,
   resolveRel,
   type FlowNode,
@@ -40,7 +40,7 @@ export function actionShort(a: RelAction, draft: StructureDraft): string {
     case 'keep':
       return '⋯ gestita fuori';
     case 'link':
-      return '→ ' + (findNode(draft, a.uid)?.node.name ?? '?');
+      return '→ ' + (linkName(draft, a.uid) ?? '?');
     case 'sink':
       return '⇢ ' + (draft.sinks.find((s) => s.id === a.sinkId)?.name ?? '?');
   }
@@ -103,7 +103,7 @@ function Card({ node, ctx, notesBelow }: { node: FlowNode; ctx: ChainCtx; notesB
   ) : (
     <span class="new-dot" title="Verrà creato" />
   );
-  const goto = node.kind !== 'processor' && node.goto ? findNode(ctx.draft, node.goto)?.node.name : undefined;
+  const goto = node.kind !== 'processor' && node.goto ? linkName(ctx.draft, node.goto) : undefined;
   if (node.kind === 'funnel') {
     return (
       <div class={'card funnel' + (sel ? ' sel' : '')} onClick={click} title="Funnel" data-uid={node.uid}>
@@ -118,7 +118,15 @@ function Card({ node, ctx, notesBelow }: { node: FlowNode; ctx: ChainCtx; notesB
       <div class={'card group' + (sel ? ' sel' : '')} onClick={click} data-uid={node.uid}>
         {badge}
         <div class="name">▣ {node.name}</div>
-        <div class="type">Process Group · porte in/out automatiche{goto ? ` · poi → ${goto}` : ''}</div>
+        <div class="type">
+          Process Group · porte in/out automatiche{goto ? ` · poi → ${goto}` : ''}
+        </div>
+        {(node.outs ?? []).map((x) => (
+          <div class="type" key={x.uid}>
+            ⇤ {x.name}
+            {x.goto ? ` → ${linkName(ctx.draft, x.goto) ?? '?'}` : ' (fuori: non collegata)'}
+          </div>
+        ))}
       </div>
     );
   }
@@ -225,7 +233,7 @@ export function ScopeView({
       <ChainView chainId={chainId} chain={chain} ctx={ctx} />
       {lanes.map((l, i) => (
         <div class="lane" key={l.uid}>
-          <div class="lane-head">ingresso {i + 2}</div>
+          <div class="lane-head">{l.port !== undefined ? `⇥ porta "${l.port}"` : `ingresso ${i + 2}`}</div>
           <ChainView chainId={l.uid} chain={l.chain} ctx={ctx} />
         </div>
       ))}
