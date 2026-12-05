@@ -11,6 +11,7 @@ import type { NiFiInfo } from '../../nifi/detect.ts';
 import { allSnapshots, fetchBoring, fetchSnapshot, type BoringSnapshot, type SnapConnection } from '../../nifi/snapshot.ts';
 import { SyncBar } from '../SyncBar.tsx';
 import { AvroPanel } from './AvroPanel.tsx';
+import { ControllerPanel } from './ControllerPanel.tsx';
 import { ParamsPanel } from './ParamsPanel.tsx';
 import { QueuesPanel } from './QueuesPanel.tsx';
 import { ServicesPanel } from './ServicesPanel.tsx';
@@ -26,9 +27,11 @@ interface Props {
   onBack: () => void;
 }
 
-type Tab = 'services' | 'params' | 'avro' | 'queues';
+type Tab = 'services' | 'params' | 'avro' | 'queues' | 'controller';
 
 interface Remote {
+  /** Gruppo letto: quello del flusso, o quello aperto se la bozza non è ancora su NiFi. */
+  groupId?: string;
   loading: boolean;
   error?: string;
   boring: BoringSnapshot;
@@ -47,7 +50,7 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
       const boring = await fetchBoring(api, groupId);
       const conns = new Map<string, SnapConnection>();
       if (draft.target) for (const s of allSnapshots(await fetchSnapshot(api, groupId))) for (const c of s.connections) conns.set(c.id, c);
-      setRemote({ loading: false, boring, conns });
+      setRemote({ loading: false, boring, conns, groupId });
     } catch (e) {
       setRemote((r) => ({ ...r, loading: false, error: (e as Error).message }));
     }
@@ -57,10 +60,14 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
   }, [draft.target?.groupId]);
 
   // Il contesto del gruppo conta solo se il flusso vive in quel gruppo (non se ne verrà creato uno nuovo).
-  const groupContext = draft.target || !draft.wrapInGroup ? remote.boring.parameterContext : undefined;
+  const lives = !!draft.target || !draft.wrapInGroup;
+  const groupContext = lives ? remote.boring.parameterContext : undefined;
+  const home = lives ? remote.groupId : undefined;
+  const groupNames = remote.boring.groupNames ?? {};
   const missing = serviceSlots(draft, catalog).filter((s) => s.desc.required && slotTarget(s.value, draft, remote.boring.services).kind === 'none').length;
   const changedSvc = draft.services.filter((s) => (s.touched?.length ?? 0) > 0 || !draft.bindings[`svc:${s.uid}`]).length;
   const changedParams = draft.parameters.params.filter((p) => p.touched).length + draft.parameters.removed.length;
+  const changedVars = (draft.variables?.vars.filter((v) => v.touched).length ?? 0) + (draft.variables?.removed.length ?? 0);
   const customQueues = Object.keys(draft.queues.defaults).length + Object.keys(draft.queues.overrides).length;
 
   return (
@@ -79,6 +86,9 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
           <button class={tab === 'queues' ? 'on' : ''} onClick={() => setTab('queues')}>
             Code {customQueues ? <span class="count">{customQueues}</span> : null}
           </button>
+          <button class={tab === 'controller' ? 'on' : ''} onClick={() => setTab('controller')} title="Servizi a livello di controller (reporting task, registry)">
+            Livello controller
+          </button>
           <div class="grow" />
           <button class="btn small reload" disabled={remote.loading} onClick={load} title="Rilegge servizi, parametri e code da NiFi">
             {remote.loading ? 'Lettura da NiFi…' : '↻ NiFi'}
@@ -87,9 +97,28 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
         <div class="boring-content">
           {remote.error && <div class="error">Non riesco a leggere da NiFi: {remote.error}</div>}
           {tab === 'services' ? (
-            <ServicesPanel draft={draft} update={update} catalog={catalog} existing={remote.boring.services} selected={selected} setSelected={setSelected} />
+            <ServicesPanel
+              draft={draft}
+              update={update}
+              catalog={catalog}
+              existing={remote.boring.services}
+              home={home}
+              groupNames={groupNames}
+              selected={selected}
+              setSelected={setSelected}
+            />
           ) : tab === 'params' ? (
-            <ParamsPanel draft={draft} update={update} catalog={catalog} groupContext={groupContext} />
+            <ParamsPanel
+              draft={draft}
+              update={update}
+              catalog={catalog}
+              groupContext={groupContext}
+              variables={info.major < 2 ? (remote.boring.variables ?? []) : undefined}
+              home={home}
+              groupNames={groupNames}
+            />
+          ) : tab === 'controller' ? (
+            <ControllerPanel api={api} catalog={catalog} />
           ) : tab === 'avro' ? (
             <AvroPanel draft={draft} update={update} catalog={catalog} />
           ) : (
@@ -108,8 +137,8 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
           ))}
         </div>
         <span class="muted">
-          {[changedSvc && `${changedSvc} servizi`, changedParams && `${changedParams} parametri`].filter(Boolean).join(' · ')}
-          {changedSvc || changedParams ? ' da applicare' : ''}
+          {[changedSvc && `${changedSvc} servizi`, changedParams && `${changedParams} parametri`, changedVars && `${changedVars} variabili`].filter(Boolean).join(' · ')}
+          {changedSvc || changedParams || changedVars ? ' da applicare' : ''}
         </span>
         <SyncBar
           draft={draft}

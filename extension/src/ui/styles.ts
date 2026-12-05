@@ -338,6 +338,10 @@ select.missing { border-color: #e2a39b; background: #fff7f6; }
 .svc-state { font-size: 12px; padding: 6px 10px; border-radius: 4px; margin: 8px 0; background: #eef2f4; }
 .svc-state.enabled { background: #e3f2ea; color: var(--ok); }
 .svc-state.new { background: #fff8e1; color: #8a6100; }
+.svc-state.inherited { background: #eef0fb; color: #3b4a8a; }
+.inherited-row { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.ctrl-list .row { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.var-row input.name { width: 12em; flex: none; }
 .param { border: 1px solid var(--line); border-radius: 4px; padding: 8px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
 .param .pname { font-size: 12px; }
 .param .chg { width: 8px; height: 8px; border-radius: 50%; background: #e0a200; flex: none; }

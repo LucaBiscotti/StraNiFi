@@ -168,6 +168,25 @@ export interface ServiceNode extends PropsHolder {
   ref: TypeRef;
   /** Attivarlo dopo la sincronizzazione (se false non viene né attivato né disattivato). */
   enable: boolean;
+  /**
+   * Servizio di un process group superiore, aggiunto alla bozza per modificarlo: si aggiorna, ma non si crea
+   * né si elimina mai da qui. Il valore è il nome del gruppo in cui vive.
+   */
+  inherited?: string;
+}
+
+/** Variabile del variable registry di NiFi 1.x (la 2.x non le ha più: ci sono i parametri). */
+export interface VarDef {
+  name: string;
+  value: string;
+  /** Modificata in StraNiFi dall'ultima sincronizzazione. */
+  touched?: boolean;
+}
+
+export interface Variables {
+  vars: VarDef[];
+  /** Variabili tolte dalla bozza, da togliere anche su NiFi. */
+  removed: string[];
 }
 
 export interface ParamDef {
@@ -235,6 +254,8 @@ export interface StructureDraft {
   services: ServiceNode[];
   parameters: Parameters;
   queues: Queues;
+  /** Solo NiFi 1.x: variabili del process group del flusso. */
+  variables?: Variables;
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 10);
@@ -323,6 +344,10 @@ export function markDelivered(draft: StructureDraft) {
   for (const s of draft.services) s.touched = [];
   for (const p of draft.parameters.params) p.touched = false;
   draft.parameters.removed = [];
+  if (draft.variables) {
+    for (const v of draft.variables.vars) v.touched = false;
+    draft.variables.removed = [];
+  }
 }
 
 // ---------------------------------------------------------------- relationship

@@ -210,11 +210,36 @@ export function parseParamContext(e: any): SnapParamContext {
   };
 }
 
+export interface SnapVariable {
+  name: string;
+  value: string | null;
+  /** Gruppo in cui è definita (il gruppo letto o uno superiore). */
+  groupId: string;
+}
+
 export interface BoringSnapshot {
   /** Servizi visibili dal gruppo (suoi e dei gruppi superiori). */
   services: SnapService[];
   /** Parameter context assegnato al gruppo, se c'è. */
   parameterContext?: SnapParamContext;
+  /** Nomi dei gruppi superiori che definiscono servizi o variabili. */
+  groupNames?: Record<string, string>;
+  /** Solo NiFi 1.x: variabili visibili dal gruppo (sue e dei gruppi superiori). */
+  variables?: SnapVariable[];
+}
+
+/** Variable registry di NiFi 1.x (undefined se l'istanza non lo ha, come la 2.x). */
+export async function fetchVariables(api: NiFiApi, groupId: string): Promise<SnapVariable[] | undefined> {
+  try {
+    const r = await api.get(`/process-groups/${groupId}/variable-registry?includeAncestorGroups=true`);
+    return (r.variableRegistry?.variables ?? []).map((v: any) => ({
+      name: v.variable.name,
+      value: v.variable.value ?? null,
+      groupId: v.variable.processGroupId ?? groupId,
+    }));
+  } catch {
+    return undefined;
+  }
 }
 
 export async function fetchBoring(api: NiFiApi, groupId: string): Promise<BoringSnapshot> {
@@ -230,5 +255,16 @@ export async function fetchBoring(api: NiFiApi, groupId: string): Promise<Boring
       parameterContext = { id: ref.id, name: ref.component?.name ?? '?', params: [] }; // senza permessi di lettura
     }
   }
-  return { services, parameterContext };
+  const variables = await fetchVariables(api, groupId);
+  // Nomi dei gruppi superiori, per dire da dove arriva un servizio o una variabile ereditata.
+  const groupNames: Record<string, string> = {};
+  for (const id of new Set([...services.map((s: SnapService) => s.groupId), ...(variables ?? []).map((v) => v.groupId)])) {
+    if (!id || id === groupId) continue;
+    try {
+      groupNames[id] = (await api.get(`/process-groups/${id}`)).component?.name ?? id;
+    } catch {
+      groupNames[id] = id;
+    }
+  }
+  return { services, parameterContext, groupNames, variables };
 }

@@ -3,10 +3,12 @@
 import { useState } from 'preact/hooks';
 import {
   autoLink,
+  detachService,
   draftProvides,
   linkSlot,
   newServiceNode,
   removeService,
+  serviceNodeFromSnap,
   serviceSlots,
   slotTarget,
   type AutoLinkResult,
@@ -26,6 +28,9 @@ interface Props {
   update: Update;
   catalog: Catalog;
   existing: SnapService[];
+  /** Gruppo del flusso: i servizi definiti altrove vengono dai gruppi superiori. */
+  home?: string;
+  groupNames: Record<string, string>;
   selected?: string;
   setSelected: (uid: string | undefined) => void;
 }
@@ -131,20 +136,38 @@ function ServiceEditor({ svc, props }: { svc: ServiceNode; props: Props }) {
     <div class="svc-editor">
       <div class="row" style={{ marginBottom: '8px' }}>
         <input class="grow name-input left" type="text" value={svc.name} onInput={(e) => edit((s) => ((s as ServiceNode).name = val(e)))} />
-        <button
-          class="btn small danger"
-          title={onNiFi ? 'Verrà eliminato anche da NiFi (se nessuno lo usa più)' : ''}
-          onClick={() => {
-            update((d) => removeService(d, svc.uid));
-            props.setSelected(undefined);
-          }}
-        >
-          Elimina
-        </button>
+        {svc.inherited !== undefined ? (
+          <button
+            class="btn small"
+            title="Il servizio resta su NiFi com'è: le modifiche non ancora applicate si perdono"
+            onClick={() => {
+              update((d) => detachService(d, svc.uid));
+              props.setSelected(undefined);
+            }}
+          >
+            Togli dalla bozza
+          </button>
+        ) : (
+          <button
+            class="btn small danger"
+            title={onNiFi ? 'Verrà eliminato anche da NiFi (se nessuno lo usa più)' : ''}
+            onClick={() => {
+              update((d) => removeService(d, svc.uid));
+              props.setSelected(undefined);
+            }}
+          >
+            Elimina
+          </button>
+        )}
       </div>
       <div class="muted">
         {def?.shortName ?? shortType(svc.ref.type)} {def ? `· ${def.bundle.artifact} ${def.bundle.version}` : '· non disponibile in questo NiFi'}
       </div>
+      {svc.inherited !== undefined && (
+        <div class="svc-state inherited">
+          Definito nel gruppo superiore "{svc.inherited}": le modifiche valgono per tutti i flussi che lo usano.
+        </div>
+      )}
       {onNiFi ? (
         <div class={'svc-state ' + onNiFi.state.toLowerCase()}>
           Su NiFi: {STATE_LABEL[onNiFi.state] ?? onNiFi.state}
@@ -181,6 +204,44 @@ function ServiceEditor({ svc, props }: { svc: ServiceNode; props: Props }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Servizi dei gruppi superiori: si possono portare nella bozza per modificarli. */
+function InheritedList(props: Props) {
+  const { draft, update, catalog, existing, home, groupNames } = props;
+  const bound = new Set(Object.values(draft.bindings));
+  const list = existing.filter((s) => s.groupId !== home && !bound.has(s.id));
+  if (!list.length) return null;
+  return (
+    <>
+      <h3>Dai gruppi superiori</h3>
+      <div class="muted" style={{ marginBottom: '6px' }}>
+        Servizi definiti più in alto e visibili dal flusso. "Modifica" li porta nella bozza: le modifiche vanno su NiFi con "Applica",
+        ma non vengono mai creati né eliminati da qui.
+      </div>
+      {list.map((s) => (
+        <div class="row inherited-row" key={s.id}>
+          <span class="grow">
+            {s.name} <span class="muted">({shortType(s.type)}) · {groupNames[s.groupId] ?? 'gruppo superiore'} · {STATE_LABEL[s.state] ?? s.state}</span>
+          </span>
+          <button
+            class="btn small"
+            onClick={() => {
+              let uid = '';
+              update((d) => {
+                const node = serviceNodeFromSnap(d, s, catalog, groupNames[s.groupId] ?? 'superiore');
+                d.services.push(node);
+                uid = node.uid;
+              });
+              props.setSelected(uid);
+            }}
+          >
+            Modifica
+          </button>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -248,6 +309,7 @@ export function ServicesPanel(props: Props) {
             })}
           </div>
         ))}
+        <InheritedList {...props} />
         {draft.services.length > 0 && (
           <>
             <h3>Servizi della bozza</h3>
@@ -255,6 +317,7 @@ export function ServicesPanel(props: Props) {
               {draft.services.map((s) => (
                 <button key={s.uid} class={'chip' + (s.uid === selected ? ' on' : '')} onClick={() => props.setSelected(s.uid)}>
                   {draft.bindings[`svc:${s.uid}`] ? <span class="nifi-dot" /> : <span class="new-dot" />} {s.name}
+                  {s.inherited !== undefined ? ' ↑' : ''}
                   {(s.touched?.length ?? 0) > 0 ? ' *' : ''}
                 </button>
               ))}

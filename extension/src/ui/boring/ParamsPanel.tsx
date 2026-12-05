@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks';
 import { paramUsages, parametrize, removeParam, suggestParamName } from '../../model/boring.ts';
 import { processorsInOrder, serviceRefUid, type PropsHolder, type StructureDraft } from '../../model/structure.ts';
 import type { Catalog, PropDesc } from '../../nifi/catalog.ts';
-import { MASK, type SnapParamContext } from '../../nifi/snapshot.ts';
+import { MASK, type SnapParamContext, type SnapVariable } from '../../nifi/snapshot.ts';
 
 type Update = (fn: (d: StructureDraft) => void) => void;
 
@@ -19,7 +19,101 @@ interface Candidate {
   value: string;
 }
 
-export function ParamsPanel({ draft, update, catalog, groupContext }: { draft: StructureDraft; update: Update; catalog: Catalog; groupContext?: SnapParamContext }) {
+/** Variable registry di NiFi 1.x: variabili del gruppo del flusso (modificabili) e dei gruppi superiori (solo lettura). */
+function VariablesSection({ draft, update, variables, home, groupNames }: { draft: StructureDraft; update: Update; variables: SnapVariable[]; home?: string; groupNames: Record<string, string> }) {
+  const [newName, setNewName] = useState('');
+  const V = draft.variables ?? { vars: [], removed: [] };
+  const inherited = variables.filter((v) => v.groupId !== home && !V.vars.some((x) => x.name === v.name));
+  const vars = (d: StructureDraft) => (d.variables ??= { vars: [], removed: [] });
+  const add = () => {
+    const name = newName.trim();
+    if (!name || V.vars.some((v) => v.name === name)) return;
+    update((d) => {
+      vars(d).vars.push({ name, value: '', touched: true });
+      vars(d).removed = vars(d).removed.filter((r) => r !== name);
+    });
+    setNewName('');
+  };
+  return (
+    <>
+      <h3>Variabili (NiFi 1.x)</h3>
+      <p class="muted" style={{ marginTop: 0 }}>
+        Il variable registry del process group: si usano con <code>${'{nome}'}</code> nelle property che accettano l'Expression
+        Language. Nella 2.x non esistono più: lì si usano i parametri.
+      </p>
+      {V.vars.map((v) => (
+        <div class="row var-row" key={v.name}>
+          <code class="name">${'{'}{v.name}{'}'}</code>
+          <input
+            class="grow"
+            type="text"
+            value={v.value}
+            placeholder="valore"
+            onInput={(e) =>
+              update((d) => {
+                const x = vars(d).vars.find((y) => y.name === v.name);
+                if (x) {
+                  x.value = val(e);
+                  x.touched = true;
+                }
+              })
+            }
+          />
+          {v.touched && <span class="chg" title="Da applicare" />}
+          <button
+            class="btn small danger"
+            title="Togli (anche da NiFi)"
+            onClick={() =>
+              update((d) => {
+                vars(d).vars = vars(d).vars.filter((x) => x.name !== v.name);
+                if (!vars(d).removed.includes(v.name)) vars(d).removed.push(v.name);
+              })
+            }
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      {inherited.map((v) => (
+        <div class="row var-row muted" key={v.groupId + v.name} title="Definita in un gruppo superiore: ridefiniscila qui per cambiarla solo per questo flusso">
+          <code class="name">${'{'}{v.name}{'}'}</code>
+          <span class="grow">
+            {v.value} · da "{groupNames[v.groupId] ?? 'gruppo superiore'}"
+          </span>
+          <button class="btn small" onClick={() => update((d) => vars(d).vars.push({ name: v.name, value: v.value ?? '', touched: true }))}>
+            Ridefinisci qui
+          </button>
+        </div>
+      ))}
+      <div class="row" style={{ marginTop: '8px' }}>
+        <input class="grow" type="text" placeholder="nome della nuova variabile" value={newName} onInput={(e) => setNewName(val(e))} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <button class="btn small" onClick={add}>
+          + Variabile
+        </button>
+      </div>
+      {V.removed.length > 0 && <div class="muted" style={{ marginTop: '6px' }}>Da togliere su NiFi: {V.removed.join(', ')}</div>}
+    </>
+  );
+}
+
+export function ParamsPanel({
+  draft,
+  update,
+  catalog,
+  groupContext,
+  variables,
+  home,
+  groupNames = {},
+}: {
+  draft: StructureDraft;
+  update: Update;
+  catalog: Catalog;
+  groupContext?: SnapParamContext;
+  /** Solo NiFi 1.x (undefined dove il variable registry non c'è). */
+  variables?: SnapVariable[];
+  home?: string;
+  groupNames?: Record<string, string>;
+}) {
   const [filter, setFilter] = useState('');
   const [newName, setNewName] = useState('');
   const P = draft.parameters;
@@ -128,6 +222,9 @@ export function ParamsPanel({ draft, update, catalog, groupContext }: { draft: S
           </button>
         </div>
         {P.removed.length > 0 && <div class="muted" style={{ marginTop: '6px' }}>Da togliere su NiFi: {P.removed.join(', ')}</div>}
+        {(variables || draft.variables?.vars.length) && (
+          <VariablesSection draft={draft} update={update} variables={variables ?? []} home={home} groupNames={groupNames} />
+        )}
       </div>
       <div class="col">
         <h3>Trasforma una property in parametro</h3>

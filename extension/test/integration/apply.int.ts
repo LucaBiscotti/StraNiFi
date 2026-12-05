@@ -4,7 +4,8 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { autoLink, parametrize, removeParam, removeService } from '../../src/model/boring.ts';
+import { autoLink, detachService, parametrize, removeParam, removeService, serviceNodeFromSnap } from '../../src/model/boring.ts';
+import { createControllerService, deleteServiceNow, fetchControllerServices, switchServiceNow, updateServiceNow } from '../../src/model/services-admin.ts';
 import { compile, DIM } from '../../src/model/compile.ts';
 import { lineHits } from '../../src/model/route.ts';
 import { importSnapshot } from '../../src/model/importer.ts';
@@ -82,7 +83,7 @@ async function drainGroup(groupId: string) {
   for (const g of flow.processGroups) await drainGroup(g.id);
 }
 for (const g of (await api.get(`/flow/process-groups/${root}`)).processGroupFlow.flow.processGroups) {
-  if (!['StraNiFi demo', 'StraNiFi rollback', 'StraNiFi gestori', 'StraNiFi sposta', 'StraNiFi porte'].includes(g.component.name)) continue;
+  if (!['StraNiFi demo', 'StraNiFi rollback', 'StraNiFi gestori', 'StraNiFi sposta', 'StraNiFi porte', 'StraNiFi variabili', 'StraNiFi eredita'].includes(g.component.name)) continue;
   await drainGroup(g.id);
   // NiFi non cancella un gruppo con servizi attivi.
   const svcs = (await api.get(`/flow/process-groups/${g.id}/controller-services?includeAncestorGroups=false&includeDescendantGroups=true`)).controllerServices;
@@ -468,6 +469,98 @@ await expectNoop(r, 'dopo aver tolto i servizi');
   const inner2 = await fetchSnapshot(api, back.draft.bindings[g2.uid]);
   assert.ok(inner2.components.some((c) => c.kind === 'output-port' && c.name === 'nuova'));
   await expectNoop(back.draft, 'porte: nuova, di nuovo');
+}
+
+// ---- 5g. Boring: variabili (1.x), servizio di un gruppo superiore modificato dalla bozza, servizi del controller
+if (parseInt(version, 10) < 2) {
+  const v = defaultDraft();
+  v.name = 'StraNiFi variabili';
+  const ua = node('UpdateAttribute', 'Usa variabile');
+  setProp(ua, 'saluto', '${saluto}');
+  v.chain = [node('GenerateFlowFile', 'Sorgente'), ua];
+  v.variables = { vars: [{ name: 'saluto', value: 'ciao', touched: true }], removed: [] };
+  await apply(v, 'variabili: creazione');
+  const reg = async () =>
+    Object.fromEntries(
+      (await api.get(`/process-groups/${v.target!.groupId}/variable-registry`)).variableRegistry.variables.map((x: any) => [x.variable.name, x.variable.value]),
+    );
+  assert.deepEqual(await reg(), { saluto: 'ciao' });
+  await expectNoop(v, 'variabili: di nuovo');
+  const back = importSnapshot(await fetchSnapshot(api, v.target!.groupId), catalog, { nifiVersion: version, boring: await fetchBoring(api, v.target!.groupId) });
+  assert.deepEqual(back.draft.variables?.vars.map((x) => [x.name, x.value]), [['saluto', 'ciao']]);
+  await expectNoop(back.draft, 'variabili: reimportato');
+  v.variables.vars[0].value = 'buongiorno';
+  v.variables.vars[0].touched = true;
+  v.variables.vars.push({ name: 'altra', value: '1', touched: true });
+  await apply(v, 'variabili: modifica e aggiunta');
+  assert.deepEqual(await reg(), { saluto: 'buongiorno', altra: '1' });
+  v.variables.vars = v.variables.vars.filter((x) => x.name !== 'altra');
+  v.variables.removed.push('altra');
+  await apply(v, 'variabili: tolta');
+  assert.deepEqual(await reg(), { saluto: 'buongiorno' });
+}
+{
+  // Gruppo "superiore" con un servizio, creato via API; il flusso nasce dentro di lui.
+  const parent = await api.post(`/process-groups/${root}/process-groups`, { revision: api.revision(), component: { name: 'StraNiFi eredita', position: { x: 0, y: 3000 } } });
+  const reader = catalog.services.find((x) => x.shortName === 'JsonTreeReader')!;
+  const svc = await api.post(`/process-groups/${parent.id}/controller-services`, {
+    revision: api.revision(),
+    component: { name: 'Lettore comune', type: reader.type, bundle: reader.bundle },
+  });
+  const f = defaultDraft();
+  f.name = 'Figlio';
+  f.chain = [node('GenerateFlowFile', 'Sorgente')];
+  const ctxIn = { parentGroupId: parent.id, nifiVersion: version };
+  const go = async (label: string) => {
+    const p = await prepareSync(api, f, plan(f), ctxIn);
+    console.log(`[${label}] ${p.ops.length} operazioni`);
+    for (const o of p.ops) console.log(`  ${o.kind.padEnd(6)} ${o.label}${o.detail ? '  — ' + o.detail : ''}`);
+    return p;
+  };
+  const created = await (await go('eredita: creazione')).execute();
+  assert.equal(created.error, undefined, created.error);
+  f.bindings = created.bindings;
+  f.target = created.target;
+  markDelivered(f);
+  const visible = (await fetchBoring(api, f.target!.groupId)).services.find((x) => x.id === svc.id)!;
+  assert.ok(visible, 'il servizio del gruppo superiore si vede dal flusso');
+  const node2 = serviceNodeFromSnap(f, visible, catalog, 'StraNiFi eredita');
+  f.services.push(node2);
+  assert.deepEqual((await go('eredita: aggiunto alla bozza')).ops, [], 'aggiungerlo non cambia niente');
+  const dateKey = reader.propertyDescriptors.find((d) => d.displayName === 'Date Format')!.name;
+  setProp(node2, dateKey, 'yyyy-MM-dd');
+  const p = await go('eredita: modifica');
+  assert.equal(p.ops.length, 1);
+  assert.match(p.ops[0].label, /del gruppo "StraNiFi eredita"/);
+  const out = await p.execute();
+  assert.equal(out.error, undefined, out.error);
+  f.bindings = out.bindings;
+  markDelivered(f);
+  assert.equal((await api.get(`/controller-services/${svc.id}`)).component.properties[dateKey], 'yyyy-MM-dd');
+  assert.deepEqual((await go('eredita: di nuovo')).ops, []);
+  detachService(f, node2.uid);
+  assert.deepEqual((await go('eredita: tolto dalla bozza')).ops, [], 'togliere un servizio ereditato non lo elimina');
+  assert.ok((await api.get(`/controller-services/${svc.id}`)).component, 'ancora su NiFi');
+}
+{
+  // Servizi a livello di controller: crea, modifica, attiva, disattiva, elimina.
+  const before = (await fetchControllerServices(api)).length;
+  const reader = catalog.services.find((x) => x.shortName === 'JsonTreeReader')!;
+  const id = await createControllerService(api, { type: reader.type, bundle: reader.bundle }, 'StraNiFi controller test');
+  try {
+    assert.equal((await fetchControllerServices(api)).length, before + 1);
+    const dateKey = reader.propertyDescriptors.find((d) => d.displayName === 'Date Format')!.name;
+    assert.equal(await switchServiceNow(api, id, true), undefined, 'attivato');
+    await updateServiceNow(api, id, { properties: { [dateKey]: 'dd/MM/yyyy' } });
+    const now = (await api.get(`/controller-services/${id}`)).component;
+    assert.equal(now.properties[dateKey], 'dd/MM/yyyy');
+    assert.equal(now.state, 'ENABLED', 'riattivato dopo la modifica');
+    assert.equal(await switchServiceNow(api, id, false), undefined);
+    console.log('[controller] servizio creato, modificato da attivo, disattivato');
+  } finally {
+    await deleteServiceNow(api, id);
+  }
+  assert.equal((await fetchControllerServices(api)).length, before);
 }
 
 // ---- 6. rollback in creazione

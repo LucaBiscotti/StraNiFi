@@ -430,6 +430,9 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
     };
     bind('params', pctx.id);
   }
+  // Variabili del gruppo (NiFi 1.x): quelle dei gruppi superiori restano dove sono.
+  const own = (opts.boring?.variables ?? []).filter((v) => v.groupId === snap.groupId);
+  if (own.length) draft.variables = { vars: own.map((v) => ({ name: v.name, value: v.value ?? '' })), removed: [] };
   // Le regole globali mandano gli errori al gestore che il flusso ha già (non a un "Errori" nuovo, doppione).
   const fallback = draft.sinks.find((x) => x.id === 'errors');
   const imported = draft.sinks.filter((x) => x.id !== 'errors');

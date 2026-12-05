@@ -227,9 +227,12 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
   for (const sv of draft.services) {
     const id = bindings[`svc:${sv.uid}`];
     const cur = id ? svcById.get(id) : undefined;
-    if (cur && cur.type === sv.ref.type && cur.groupId === homeGroup) {
+    if (cur && cur.type === sv.ref.type && (cur.groupId === homeGroup || sv.inherited !== undefined)) {
       svcIds[sv.uid] = cur.id;
       svcDecisions.push({ s: sv, existing: cur, needsDisable: false, enable: sv.enable && cur.state !== 'ENABLED' && cur.state !== 'ENABLING' });
+    } else if (sv.inherited !== undefined) {
+      // Un servizio di un gruppo superiore non si crea mai da qui.
+      notes.push(`Il servizio "${sv.name}" del gruppo "${sv.inherited}" non si trova più su NiFi: viene ignorato.`);
     } else {
       if (cur) notes.push(`Il servizio "${sv.name}" verrà ricreato (tipo cambiato).`);
       svcDecisions.push({ s: sv, needsDisable: false, enable: sv.enable });
@@ -252,7 +255,7 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
   }
   const runningRefs = (x: SnapService) => x.referencing.filter((r) => r.state === 'RUNNING').map((r) => r.name);
   for (const d of svcDecisions) {
-    const label = `Servizio "${d.s.name}" (${shortType(d.s.ref.type)})`;
+    const label = `Servizio "${d.s.name}" (${shortType(d.s.ref.type)})${d.s.inherited !== undefined ? ` del gruppo "${d.s.inherited}"` : ''}`;
     if (!d.existing) {
       ops.push({ kind: 'create', label, detail: d.enable ? 'poi attivato' : undefined });
       continue;
@@ -290,6 +293,30 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
     ops.push({ kind: 'delete', label: `Servizio "${x.name}" (${shortType(x.type)})`, detail: x.referencing.length ? 'solo se nessuno lo usa più' : undefined });
     const run = runningRefs(x);
     if (run.length) blockers.push(`Per eliminare il servizio "${x.name}" ferma prima: ${run.join(', ')}.`);
+  }
+
+  // ---------------------------------------------------------------- variabili (NiFi 1.x)
+  const V = draft.variables;
+  const varChanges: { name: string; value: string | null }[] = [];
+  if (V && (V.vars.length || V.removed.length)) {
+    if (parseInt(ctx.nifiVersion, 10) >= 2) notes.push('Questo NiFi non ha il variable registry (solo la 1.x): le variabili restano nella bozza.');
+    else {
+      const own = new Map((boring.variables ?? []).filter((v) => v.groupId === homeGroup).map((v) => [v.name, v.value ?? '']));
+      const what: string[] = [];
+      for (const v of V.vars) {
+        const cur = own.get(v.name);
+        if (cur === undefined || (v.touched && cur !== v.value)) {
+          varChanges.push({ name: v.name, value: v.value });
+          what.push(`${cur === undefined ? 'aggiunge' : 'modifica'} ${v.name}`);
+        }
+      }
+      for (const name of V.removed)
+        if (own.has(name) && !V.vars.some((x) => x.name === name)) {
+          varChanges.push({ name, value: null });
+          what.push(`toglie ${name}`);
+        }
+      if (what.length) ops.push({ kind: 'update', label: 'Variabili del process group', detail: what.join(', ') });
+    }
   }
 
   // ---------------------------------------------------------------- parametri
@@ -636,11 +663,16 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
         tick(`parametri "${paramPlan.ctx.name}"`);
       }
 
+      if (varChanges.length) {
+        await updateVariables(api, home, varChanges);
+        tick('variabili');
+      }
+
       // Servizi: si disattivano quelli da modificare, si creano i nuovi (prima quelli da cui dipendono gli altri), si aggiornano.
       for (const d of svcDecisions) if (d.needsDisable) await setServiceState(api, d.existing!.id, 'DISABLED');
       for (const sv of servicesInDependencyOrder(draft.services)) {
-        const d = svcDecisions.find((x) => x.s === sv)!;
-        if (d.existing) continue;
+        const d = svcDecisions.find((x) => x.s === sv);
+        if (!d || d.existing) continue;
         const component: Record<string, unknown> = { name: sv.name, type: sv.ref.type, properties: resolve(sv.properties) };
         if (sv.ref.bundle) component.bundle = sv.ref.bundle;
         const res = await api.post(`/process-groups/${home}/controller-services`, { revision: api.revision(), component });
@@ -785,8 +817,27 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Variable registry (NiFi 1.x): l'aggiornamento è asincrono, ferma e riavvia chi usa le variabili. */
+async function updateVariables(api: NiFiApi, groupId: string, vars: { name: string; value: string | null }[]) {
+  const base = `/process-groups/${groupId}/variable-registry`;
+  const cur = await api.get(base);
+  let req = (
+    await api.post(`${base}/update-requests`, {
+      processGroupRevision: { ...cur.processGroupRevision, clientId: api.clientId },
+      variableRegistry: { processGroupId: groupId, variables: vars.map((v) => ({ variable: { name: v.name, value: v.value } })) },
+    })
+  ).request;
+  for (let i = 0; i < 100 && !req.complete; i++) {
+    await sleep(300);
+    req = (await api.get(`${base}/update-requests/${req.requestId}`)).request;
+  }
+  await api.delete(`${base}/update-requests/${req.requestId}`).catch(() => undefined);
+  if (!req.complete) throw new Error('NiFi non ha finito di aggiornare le variabili.');
+  if (req.failureReason) throw new Error(`Variabili: ${req.failureReason}`);
+}
+
 /** Porta un servizio nello stato voluto e aspetta che ci arrivi. */
-async function setServiceState(api: NiFiApi, id: string, state: 'ENABLED' | 'DISABLED') {
+export async function setServiceState(api: NiFiApi, id: string, state: 'ENABLED' | 'DISABLED') {
   const cur = await api.get(`/controller-services/${id}`);
   if (cur.component?.state === state) return;
   await api.put(`/controller-services/${id}/run-status`, { revision: { ...cur.revision, clientId: api.clientId }, state });
@@ -799,7 +850,7 @@ async function setServiceState(api: NiFiApi, id: string, state: 'ENABLED' | 'DIS
 }
 
 /** Attiva un servizio se è valido; altrimenti ritorna il motivo (NiFi lo lascerebbe bloccato in "enabling"). */
-async function enableService(api: NiFiApi, id: string): Promise<string | undefined> {
+export async function enableService(api: NiFiApi, id: string): Promise<string | undefined> {
   let cur = await api.get(`/controller-services/${id}`);
   for (let i = 0; i < 20 && cur.component?.validationStatus === 'VALIDATING'; i++) {
     await sleep(300);

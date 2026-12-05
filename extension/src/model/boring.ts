@@ -152,6 +152,27 @@ export function autoLink(draft: StructureDraft, catalog: Catalog, existing: Snap
   return res;
 }
 
+/** Un servizio già su NiFi come nodo della bozza (property diverse dal default), legato al suo id. */
+export function serviceNodeFromSnap(draft: StructureDraft, sv: SnapService, catalog: Catalog, inherited?: string): ServiceNode {
+  const descs = catalog.service({ type: sv.type, bundle: sv.bundle })?.propertyDescriptors ?? [];
+  const defaults = new Map(descs.map((d) => [d.name, d.defaultValue]));
+  const properties: Record<string, string> = {};
+  for (const [k, v] of Object.entries(sv.properties)) if (v !== null && v !== undefined && defaults.get(k) !== v) properties[k] = v;
+  const node: ServiceNode = { uid: newId(), name: sv.name, ref: { type: sv.type, bundle: sv.bundle }, properties, touched: [], enable: sv.state === 'ENABLED' };
+  if (inherited !== undefined) node.inherited = inherited;
+  draft.bindings[`svc:${node.uid}`] = sv.id;
+  return node;
+}
+
+/** Toglie dalla bozza un servizio di un gruppo superiore senza toccarlo: chi lo usava resta collegato al suo id. */
+export function detachService(draft: StructureDraft, uid: string) {
+  const id = draft.bindings[`svc:${uid}`];
+  for (const h of [...processorsInOrder(draft), ...draft.services] as PropsHolder[])
+    for (const [k, v] of Object.entries(h.properties)) if (serviceRefUid(v) === uid) h.properties[k] = id ?? '';
+  draft.services = draft.services.filter((s) => s.uid !== uid);
+  delete draft.bindings[`svc:${uid}`];
+}
+
 /** Toglie un servizio dalla bozza e svuota le property che lo usavano. */
 export function removeService(draft: StructureDraft, uid: string) {
   const boundId = draft.bindings[`svc:${uid}`];
