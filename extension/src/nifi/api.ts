@@ -13,6 +13,15 @@ export class NiFiError extends Error {
   }
 }
 
+/**
+ * In Firefox il fetch di un content script parte dall'estensione (origine moz-extension://);
+ * content.fetch invece parte dalla pagina, come in Chrome: stessa origine e stessi cookie di NiFi.
+ */
+const pageFetch: typeof fetch = (input, init) => {
+  const page = (globalThis as any).content;
+  return typeof page?.fetch === 'function' ? page.fetch(input, init) : fetch(input, init);
+};
+
 export interface Revision {
   version: number;
   clientId?: string;
@@ -50,7 +59,7 @@ export class NiFiApi {
   }
 
   async request<T = any>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await fetch(this.base + path, {
+    const res = await pageFetch(this.base + path, {
       method,
       headers: this.headers('application/json', body !== undefined),
       credentials: 'include',
@@ -63,7 +72,7 @@ export class NiFiApi {
 
   /** POST fuori da /nifi-api, sulla stessa origine (es. le interfacce "Advanced" dei processor). Ritorna il testo. */
   async postAt(path: string, body: unknown): Promise<string> {
-    const res = await fetch(new URL(this.base).origin + path, {
+    const res = await pageFetch(new URL(this.base).origin + path, {
       method: 'POST',
       headers: this.headers('application/json, text/plain, */*', true),
       credentials: 'include',
@@ -76,7 +85,7 @@ export class NiFiApi {
 
   /** GET di un contenuto binario (es. il contenuto di un flowfile). */
   async bytes(path: string): Promise<ArrayBuffer> {
-    const res = await fetch(this.base + path, { headers: this.headers('*/*', false), credentials: 'include' });
+    const res = await pageFetch(this.base + path, { headers: this.headers('*/*', false), credentials: 'include' });
     if (!res.ok) throw new NiFiError(res.status, await res.text(), 'GET', path);
     return res.arrayBuffer();
   }

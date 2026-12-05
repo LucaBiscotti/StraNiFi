@@ -7,13 +7,16 @@
   "scripts": {
     "build": "node build.mjs",
     "watch": "node build.mjs --watch",
+    "package": "node build.mjs --package",
+    "icons": "node tools/make-icons.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
     "test:nifi": "node test/integration/apply.int.ts",
     "test:highway": "node test/integration/highway.int.ts",
     "test:jolt": "node test/integration/jolt.int.ts",
     "test:e2e": "node build.mjs && node test/e2e/ui.e2e.ts",
-    "test:e2e2": "node build.mjs && node test/e2e/ui2.e2e.ts"
+    "test:e2e2": "node build.mjs && node test/e2e/ui2.e2e.ts",
+    "test:firefox": "node build.mjs && node test/e2e/firefox.e2e.ts"
   },
   "license": "UNLICENSED",
   "dependencies": {
