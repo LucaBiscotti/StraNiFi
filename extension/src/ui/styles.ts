@@ -164,7 +164,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 code { background: #eef2f4; padding: 0 4px; border-radius: 2px; font-size: 12px; }
 
 /* ---- selettore di tipo */
-.picker-overlay { position: fixed; inset: 0; z-index: 2147483001; background: rgba(0,0,0,.2); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+.picker-overlay { position: fixed; inset: 0; z-index: 2147483001; background: rgba(0,0,0,.2); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; color: var(--text); font-weight: normal; text-transform: none; letter-spacing: normal; }
 .picker { width: 620px; max-height: 70vh; background: #fff; border-radius: 4px; box-shadow: 0 8px 28px rgba(0,0,0,.35); display: flex; flex-direction: column; }
 .picker header { padding: 12px; border-bottom: 1px solid var(--line); }
 .picker header input { font-size: 15px; padding: 8px 10px; }

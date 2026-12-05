@@ -6,6 +6,7 @@
 
 import type { CatalogLike } from '../nifi/catalog.ts';
 import type { TypeRef } from '../nifi/types.ts';
+import { tr } from '../i18n/i18n.ts';
 
 export type Uid = string;
 
@@ -265,7 +266,7 @@ export const LOG_ATTRIBUTE = 'org.apache.nifi.processors.standard.LogAttribute';
 export function defaultDraft(): StructureDraft {
   return {
     schema: 2,
-    name: 'Nuovo flusso',
+    name: tr('Nuovo flusso'), // nella lingua scelta: è il nome che finirà su NiFi
     wrapInGroup: true,
     chain: [],
     lanes: [],
@@ -278,7 +279,7 @@ export function defaultDraft(): StructureDraft {
     sinks: [
       {
         id: 'errors',
-        name: 'Errori',
+        name: tr('Errori'),
         stages: [{ id: 's1', grouping: 'shared', handler: { kind: 'processor', ref: { type: LOG_ATTRIBUTE }, properties: { 'Log Level': 'warn' } } }],
       },
     ],

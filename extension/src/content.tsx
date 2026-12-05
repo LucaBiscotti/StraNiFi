@@ -3,7 +3,9 @@
 import { render } from 'preact';
 import { createAdapter } from './adapters/adapter.ts';
 import { NiFiApi } from './nifi/api.ts';
-import { loadSettings } from './settings.ts';
+import { getSettings, loadSettings, onSettings } from './settings.ts';
+import { onLang, setLang, tr, trLines } from './i18n/i18n.ts';
+import { translateTree } from './i18n/dom.ts';
 import { detectNiFi, type Detection } from './nifi/detect.ts';
 import { App, type DialogKind } from './ui/App.tsx';
 import { HIGHWAY_SVG, makeToolbarButton, X_SVG } from './ui/icons.tsx';
@@ -24,6 +26,14 @@ async function main() {
   if (det.state !== 'ready') return;
 
   await loadSettings();
+  setLang(getSettings().lang);
+  onSettings((s) => setLang(s.lang));
+  // Le finestre del browser (conferme, avvisi, domande) passano dal dizionario come il resto della UI.
+  // Nel content script queste sostituzioni valgono solo per il nostro codice, non per la pagina di NiFi.
+  const { confirm, alert, prompt } = window;
+  window.confirm = (m?: string) => confirm.call(window, trLines(String(m ?? '')));
+  window.alert = (m?: unknown) => alert.call(window, trLines(String(m ?? '')));
+  window.prompt = (m?: string, d?: string) => prompt.call(window, trLines(String(m ?? '')), d);
   const info = det.info;
   const adapter = createAdapter(info, api);
   console.info(`[StraNiFi] NiFi ${info.version} → ${adapter.label}${adapter.supported ? '' : ' (sperimentale)'}`);
@@ -43,14 +53,19 @@ async function main() {
   const mount = document.createElement('div');
   mount.className = 'sn';
   shadow.append(style, mount);
+  translateTree(shadow);
 
   let open: (k: DialogKind) => void = () => {};
   render(<App api={api} adapter={adapter} info={info} bindOpen={(fn) => (open = fn)} />, mount);
 
-  adapter.mountButtons([
-    makeToolbarButton('Processor X — costruisci un flusso', X_SVG, () => open('x')),
-    makeToolbarButton('Highway — prova un flusso', HIGHWAY_SVG, () => open('highway')),
-  ]);
+  const buttons: [HTMLButtonElement, string][] = [
+    [makeToolbarButton('', X_SVG, () => open('x')), 'Processor X — costruisci un flusso'],
+    [makeToolbarButton('', HIGHWAY_SVG, () => open('highway')), 'Highway — prova un flusso'],
+  ];
+  const titles = () => buttons.forEach(([b, t]) => (b.title = tr(t)));
+  titles();
+  onLang(titles);
+  adapter.mountButtons(buttons.map(([b]) => b));
 }
 
 main().catch((e) => console.error('[StraNiFi]', e));

@@ -3,8 +3,18 @@
 Questa guida è per chi costruisce flussi su NiFi con StraNiFi già installato (installazione: [README](../README.md)).
 Le parole tra virgolette o in **grassetto** sono quelle che si vedono sui pulsanti.
 
-Dopo il login a NiFi, nella barra dei componenti compaiono due pulsanti: **X** (Processor X) e **Highway**. Sulla 2.x
-sono flottanti in basso a destra. **Esc** chiude la finestra aperta.
+Dopo il login a NiFi, nella barra dei componenti compaiono due pulsanti: **X** (Processor X) e **Highway**, sia sulla
+1.x sia sulla 2.x. **Esc** chiude la finestra aperta.
+
+**Impostazioni.** Il pulsante **⚙** nell'intestazione di Processor X e di Highway apre le impostazioni, valide per
+tutte le istanze di NiFi aperte in quel browser:
+
+| Impostazione | Effetto |
+| --- | --- |
+| **Lingua** | italiano o inglese; cambia subito, senza ricaricare |
+| **Chiudi Processor X dopo una creazione o un aggiornamento riusciti** | la finestra si chiude da sola e resta il canvas con il risultato |
+| **Highway: processor provati di recente in cima all'elenco** | quanti (0 = nessuno) |
+| **Highway: tempo massimo di un test nuovo** | in secondi; ogni test può poi cambiarlo |
 
 ## 1. Processor X
 
@@ -43,7 +53,20 @@ niente. Per un processor:
   quando applichi le modifiche.
 
 **Raggruppare.** Seleziona uno o più nodi (Shift o Ctrl + click), poi **Raggruppa in Process Group**. Porte di
-ingresso e uscita vengono create e collegate da sole. **Sciogli il gruppo** fa il contrario.
+ingresso e uscita vengono create e collegate da sole. **Sciogli il gruppo** fa il contrario. Se i nodi esistono già su
+NiFi, quando applichi vengono **spostati** nel gruppo così come sono (stesso processor, con property sensibili, code e
+stato): non vengono ricreati. Lo stesso vale nel verso opposto, sciogliendo un gruppo.
+
+**Porte in più.** Un process group ha una porta "in" e una "out" per la catena principale. Nel pannello del gruppo,
+**Porte in più** ne aggiunge altre:
+
+- **+ Porta di ingresso**: dentro il gruppo parte un'altra catena (la intestazione dice `⇥ porta "nome"`); da fuori la
+  si raggiunge con **→ vai a**;
+- **+ Porta di uscita**: da dentro ci si arriva con **→ vai a**; nel pannello si sceglie dove prosegue il flusso fuori
+  dal gruppo.
+
+I gruppi importati da NiFi con più porte vengono riconosciuti allo stesso modo. Il nome di una porta che esiste già si
+cambia da NiFi.
 
 **Funnel con più uscite.** Un funnel può mandare tutto ad altre destinazioni (**+ Uscita**): ognuna riceve una copia.
 
@@ -151,7 +174,7 @@ con tre schede:
   | UpdateAttribute | Attributi | per ogni attributo: testo fisso, copia di un altro attributo, data e ora, identificativo nuovo, oppure un'espressione |
   | EvaluateJsonPath | Campi JSON | incolli un JSON di esempio e clicchi i campi che servono; anteprima del valore estratto; **Return Type** |
   | ExtractText | Estrazioni | espressioni regolari con anteprima su un testo di esempio (regex di JavaScript, quasi sempre uguali a quelle Java di NiFi) |
-  | JoltTransformJSON | Trasformazione Jolt | la specifica, un JSON di input per le prove e il playground esterno: **Apri nel playground ↗** (nuova scheda) o **Apri qui sotto**. Il link copiato dal playground ("Copy link"), incollato in StraNiFi, riporta indietro spec e input |
+  | JoltTransformJSON | Trasformazione Jolt | la specifica e un JSON di input: il risultato si vede subito, accanto a un **Output atteso** facoltativo (✓ uguale / ✗ diverso). **Verifica con NiFi** fa la stessa prova con il Jolt vero di NiFi. Resta anche il playground esterno: il link copiato da lì ("Copy link"), incollato in StraNiFi, riporta indietro spec e input |
   | EvaluateXPath / EvaluateXQuery | Espressioni XML | una riga per valore: nome dell'attributo ed espressione (es. `/ordine/@id`) |
 
 - **Tutte le property**: tutte quelle del processor, raggruppate, con descrizioni. Si vedono solo quelle che contano
@@ -168,23 +191,34 @@ Type deve essere **json**. Con `scalar`, NiFi manda il flowfile in `failure`: è
 un errore di StraNiFi. L'editor lo imposta da solo quando scegli una lista o un oggetto, e avvisa con **Usa json** se
 il valore è ancora scalar.
 
-Il playground di Jolt è un sito esterno: specifica ed esempio gli vengono passati nell'indirizzo. Non usarlo con dati
-riservati (vedi [sicurezza.md](sicurezza.md)).
+La prova del Jolt dentro StraNiFi gira nel browser, con un motore che riproduce quello di NiFi (le operazioni
+standard: shift, default, remove, cardinality, modify, sort). Una spec che usa l'Expression Language (`${…}`) si può
+provare solo con **Verifica con NiFi**. Il playground di Jolt invece è un sito esterno: specifica ed esempio gli
+vengono passati nell'indirizzo. Non usarlo con dati riservati (vedi [sicurezza.md](sicurezza.md)).
 
 ### 1.7 Boring stuff
 
-Le cose noiose ma necessarie, in quattro schede:
+Le cose noiose ma necessarie, in cinque schede:
 
 - **Controller service**: i servizi che servono ai processor della bozza (reader, writer, pool di connessioni, …).
   **Collega in automatico** sceglie l'implementazione preferita, riusa quelli che esistono già nel process group (e
   chiede quale, se ce n'è più di uno) e crea anche i servizi che servono ai servizi. Il numero rosso sulla scheda
   conta quelli mancanti. Alla creazione i servizi vengono attivati, se sono validi.
+  I servizi definiti in un **gruppo superiore** compaiono a parte: si possono usare e anche modificare (la modifica
+  vale per tutti i flussi che li usano, e l'anteprima lo dice); **Togli dalla bozza** smette di gestirli senza toccarli
+  su NiFi. StraNiFi non li crea e non li elimina mai.
 - **Parametri**: un parameter context per il flusso. **Trasforma una property in parametro** sostituisce il valore
-  con `#{nome}` in tutti i processor che lo usano.
+  con `#{nome}` in tutti i processor che lo usano. Sulla 1.x c'è anche la sezione **Variabili (NiFi 1.x)**: le
+  variabili del process group (variable registry), da usare con `${nome}` nelle property che accettano l'Expression
+  Language. Quelle ereditate dai gruppi superiori si vedono e si possono ridefinire nel gruppo del flusso. La 2.x non
+  ha più le variabili: lì si usano i parametri.
 - **Schema Avro**: incolli un esempio JSON (o CSV) e ottieni lo schema, con i campi facoltativi e i tipi misti già
   sistemati. **Usalo in un servizio** lo mette in un reader o writer.
 - **Code**: impostazioni per tutte le code del flusso (back pressure, scadenza, priorità, bilanciamento), più
   **eccezioni** per singola coda. Vengono inviate solo le differenze dai valori di NiFi.
+- **Livello controller**: i controller service di NiFi che non stanno in un process group (li usano reporting task,
+  registry client e regole di analisi). Qui le modifiche vanno **subito** su NiFi, senza bozza né anteprima: crea,
+  configura (**Salva su NiFi**), **Attiva** / **Disattiva**, elimina. Servono i permessi di NiFi sul controller.
 
 ## 2. Highway
 
@@ -201,25 +235,32 @@ manda i flowfile di esempio, cattura quello che esce da ogni uscita, e alla fine
 
 ### 2.1 SINGLE: un processor
 
-1. Seleziona il processor sul canvas prima di aprire Highway, oppure sceglilo nell'elenco a sinistra.
+1. Seleziona il processor sul canvas prima di aprire Highway, oppure sceglilo nell'elenco a sinistra (in cima ci sono
+   gli ultimi provati).
 2. **Ingresso**: uno o più esempi, ciascuno con contenuto (JSON, CSV, testo; **{ }** lo indenta), attributi e numero
-   di copie.
+   di copie. **📂 File** carica il contenuto da un file, anche binario (immagini, PDF, archivi…): viaggia codificato e
+   il processor lo riceve com'è.
    - L'Expression Language funziona negli attributi, non nel contenuto, che arriva com'è.
    - **Prendi dalla coda in ingresso** copia fino a 5 flowfile veri dalla coda che entra nel processor. La coda non
      viene toccata.
    - Se il processor è una sorgente (es. GenerateFlowFile) non servono esempi: viene eseguito con *Run Once* per il
      numero di **Esecuzioni** indicato.
-3. **Output atteso** (facoltativo):
+3. **Proprietà** (facoltativo): le property del processor si possono cambiare **solo per il test**; il processor vero
+   resta com'è finché non premi **Salva nel processor**.
+4. **Output atteso** (facoltativo):
    - quanti flowfile per uscita;
    - attributi da controllare: presente, assente, uguale a, contiene, regex, o solo evidenzia;
    - contenuto: contiene, uguale a, JSON equivalente a, regex.
-4. **▶ Esegui test**. **Interrompi** lo ferma; **max … s** è il tempo massimo.
+5. **▶ Esegui test**. **Interrompi** lo ferma; **max … s** è il tempo massimo.
 
 ### 2.2 FLOW: un tratto di flusso
 
 Come SINGLE, con in più la scheda **Percorso**:
 
-- ▶ sceglie dove parte il test, ■ dove si ferma (anche più di una fine);
+- ▶ sceglie dove parte il test (un componente, un sottogruppo o una porta di ingresso), ■ dove si ferma (anche più di
+  una fine);
+- un sottogruppo si prova intero, oppure si **apre** (pulsante accanto al nome): i suoi componenti entrano nell'elenco
+  e si possono includere, escludere o scegliere come inizio e fine uno per uno;
 - togliendo la spunta a un componente lo si **esclude**: il test non ci passa, e quello che ci andrebbe viene catturato
   come uscita;
 - il grafo mostra il tratto incluso e le uscite.
@@ -250,6 +291,12 @@ Si vedono anche i messaggi dei processor (bulletin).
 
 I test (esempi, attese, percorso) restano salvati nel browser per processor e per process group.
 
+### 2.4 SUITE: tutti i test insieme
+
+La vista **SUITE** elenca i test salvati nel process group aperto (SINGLE e FLOW). **▶ Esegui** li lancia uno dopo
+l'altro e mostra l'esito di ognuno (✓ riuscito, ✗ controlli falliti, ⚠ errore); **Apri** porta al test. Comodo dopo una
+modifica al flusso, per vedere che i casi di prima funzionano ancora.
+
 ## 3. Domande frequenti
 
 **Ho chiuso la finestra senza applicare: ho perso tutto?** No, la bozza è salvata nel browser. Si perde solo
@@ -262,5 +309,13 @@ modifica passa dall'anteprima.
 (`********`) e StraNiFi non la reinvia. Se invece scrivi tu un valore segreto nella bozza, viene salvato in chiaro
 nella bozza dentro il browser (vedi [sicurezza.md](sicurezza.md)): meglio usare un parametro sensibile di NiFi.
 
-**Funziona con NiFi 2.x?** In via sperimentale. Creazione, modifica e Highway sono provati sulla 2.13.0;
-l'integrazione con l'interfaccia (pulsanti, aggiornamento del canvas) è meno rifinita che sulla 1.x.
+**Funziona con NiFi 2.x?** Sì. Creazione, modifica, Highway e integrazione con la pagina (pulsanti nella barra,
+selezione sul canvas, aggiornamento e centratura) sono provati sulla 2.13.0, come sulla 1.28.1. Le differenze sono di
+NiFi: la 2.x non ha il variable registry.
+
+**Funziona su Firefox?** Sì, da Firefox 128 (vedi il [README](../README.md) per caricarla). Il comportamento è lo
+stesso di Chrome ed Edge.
+
+**L'interfaccia in inglese traduce anche i miei nomi?** No: traduce solo i testi di StraNiFi. Nomi dei processor,
+property, contenuti e codice restano come sono. I nomi predefiniti di una bozza nuova ("Nuovo flusso", il gestore
+"Errori") vengono creati nella lingua scelta.

@@ -20,7 +20,9 @@ compare sul canvas. Per l'ambiente e i comandi vedi [sviluppo.md](sviluppo.md); 
  │                                    │   │    shadow DOM + Preact (ui/)    │
  │                                    │   └─ nifi/api.ts ── fetch ──────────┼──► /nifi-api (stessa origine)
  │                                    │                                     │
- │                                    │  storage.ts ── chrome.storage.local │
+ │                                    │  storage.ts, settings.ts            │
+ │                                    │     └─ chrome.storage.local         │
+ │                                    │  i18n/ (italiano → inglese)         │
  └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -31,30 +33,39 @@ Il manifest dichiara due content script sulle pagine `http(s)://*/nifi/*`:
 | `main-world.js` (`src/main-world.ts`) | MAIN | Raggiunge gli oggetti globali della UI 1.x (`window.nf.CanvasUtils`): gruppo aperto, selezione, ricarica del canvas, centratura su un componente. Espone solo un elenco chiuso di operazioni. |
 | `content.js` (`src/content.tsx`) | isolato | Tutto il resto: riconoscimento di NiFi, interfaccia, chiamate REST, salvataggio delle bozze. |
 
-Non c'è un service worker né una pagina di opzioni: l'estensione esiste solo dentro le pagine di NiFi.
+Non c'è un service worker né una pagina di opzioni: l'estensione esiste solo dentro le pagine di NiFi. Le
+impostazioni (⚙ nell'intestazione delle finestre) stanno in `chrome.storage.local` (`settings.ts`).
+
+In Firefox il manifest è lo stesso con `browser_specific_settings` (id `stranifi@stranifi.local`, Firefox ≥ 128):
+`build.mjs` scrive `dist-firefox/`. Lì il content script fa le chiamate a `/nifi-api` con `content.fetch`, la `fetch`
+della pagina, che porta i cookie di sessione e l'origine giusta (`nifi/api.ts`).
 
 ### Avvio (`content.tsx`)
 
 1. `detectNiFi` chiama `GET /nifi-api/flow/about`. Con 401 o 403 l'utente non ha ancora fatto login: riprova ogni 3
    secondi. Con qualsiasi altro errore la pagina non è NiFi e lo script si ferma.
-2. `createAdapter` sceglie l'adattatore dalla versione (major ≥ 2 → `V2Adapter`, altrimenti `V1Adapter`).
-3. Crea `<div id="stranifi-root">` con uno shadow DOM, ci inietta il CSS (`ui/styles.ts`) e monta `App`.
-4. Sull'host blocca la propagazione di tastiera e appunti (`keydown`, `keyup`, `keypress`, `copy`, `cut`, `paste`):
+2. `loadSettings` legge le impostazioni e imposta la lingua (`i18n/i18n.ts`).
+3. `createAdapter` sceglie l'adattatore dalla versione (major ≥ 2 → `V2Adapter`, altrimenti `V1Adapter`).
+4. Crea `<div id="stranifi-root">` con uno shadow DOM, ci inietta il CSS (`ui/styles.ts`), monta `App` e attacca la
+   traduzione (`translateTree`, vedi § 6).
+5. Sull'host blocca la propagazione di tastiera e appunti (`keydown`, `keyup`, `keypress`, `copy`, `cut`, `paste`):
    NiFi ascolta la tastiera su tutta la pagina (Canc cancella la selezione del canvas, Ctrl+A seleziona tutto).
-5. L'adattatore monta i due bottoni (`X_SVG`, `HIGHWAY_SVG` in `ui/icons.tsx`) nella barra dei componenti.
+6. L'adattatore monta i due bottoni (`X_SVG`, `HIGHWAY_SVG` in `ui/icons.tsx`) nella barra dei componenti.
 
 ### Adattatori di versione (`src/adapters/`)
 
 Le API REST di NiFi 1.x e 2.x sono quasi identiche; cambia la pagina. Tutto quello che dipende dalla pagina passa per
 l'interfaccia `UiAdapter`:
 
-| Metodo | 1.x (`v1.ts`) | 2.x (`v2.ts`, sperimentale) |
+| Metodo | 1.x (`v1.ts`) | 2.x (`v2.ts`) |
 | --- | --- | --- |
-| `mountButtons` | dentro `#component-container`, accanto alle icone native | bottoni flottanti in basso a destra |
-| `currentGroupId` | `nf.CanvasUtils.getGroupId()` via ponte | dall'hash dell'URL, altrimenti root |
-| `selection` | selezione D3 del canvas via ponte | vuota (la UI Angular non la espone) |
-| `refreshCanvas` | `nf.CanvasUtils.reload()` | niente: la UI 2.x si aggiorna da sola |
-| `showComponent` | `nf.CanvasUtils.showComponent()` | cambia l'hash dell'URL |
+| `mountButtons` | dentro `#component-container`, accanto alle icone native | nella barra Angular, accanto ai `new-canvas-item`; un `MutationObserver` li rimette a posto quando Angular ricrea l'intestazione |
+| `currentGroupId` | `nf.CanvasUtils.getGroupId()` via ponte | dalla rotta `#/process-groups/<id>`, altrimenti root |
+| `selection` | selezione D3 del canvas via ponte | dal DOM: `<g id="id-<uuid>" class="… component <tipo> selected">` |
+| `refreshCanvas` | `nf.CanvasUtils.reload()` | la scorciatoia del canvas Ctrl+R, come evento sintetico (lo sente solo NiFi, la pagina non si ricarica) |
+| `showComponent` | `nf.CanvasUtils.showComponent()` | la rotta `#/process-groups/<gruppo>/<Tipo>/<id>`, che entra nel gruppo, seleziona e centra |
+
+Sulla 2.x il ponte con il MAIN world non serve: tutto passa dal DOM e dalle rotte.
 
 ### Ponte tra i due mondi (`bridge.ts` ↔ `main-world.ts`)
 
@@ -67,13 +78,16 @@ stringhe JSON, così attraversano il confine tra i due mondi senza problemi di c
 
 ```
 extension/
-├─ public/manifest.json       manifest MV3 (copiato in dist/)
-├─ build.mjs                  esbuild: due bundle IIFE (content.js, main-world.js)
+├─ public/manifest.json       manifest MV3 (copiato in dist/ e, con le aggiunte per Firefox, in dist-firefox/)
+├─ public/icons/              icone dell'estensione (16, 32, 48, 128 px), generate da tools/make-icons.ts
+├─ build.mjs                  esbuild: due bundle IIFE (content.js, main-world.js); --package scrive gli zip in release/
 ├─ src/
 │  ├─ content.tsx             avvio
 │  ├─ main-world.ts           lato MAIN world del ponte
 │  ├─ bridge.ts               lato content script del ponte
 │  ├─ storage.ts              bozze e test in chrome.storage.local
+│  ├─ settings.ts             impostazioni (lingua, chiusura automatica, Highway)
+│  ├─ i18n/                   traduzione: i18n.ts (dizionario e segnaposto), dom.ts (applicazione al DOM), en-*.ts
 │  ├─ adapters/               integrazione con la pagina, per versione
 │  ├─ nifi/                   accesso a NiFi (nessuna logica di dominio)
 │  │  ├─ api.ts               client REST con la sessione dell'utente
@@ -105,7 +119,9 @@ parametro, così i test d'integrazione gli passano un client Node con le credenz
 | `relayout.ts` | "⟲ Riallinea": solo posizioni e pieghe dei componenti già su NiFi. |
 | `apply.ts` | Primo punto libero sul canvas per un flusso nuovo. |
 | `life.ts`, `el.ts`, `schedule.ts`, `jolt.ts` | Aiuti di Life: property da mostrare, JsonPath, condizioni senza Expression Language, scheduling in linguaggio semplice, link al Jolt playground. |
-| `boring.ts`, `avro.ts` | Collegamento dei controller service, parametri, impostazioni delle code, schema Avro da un esempio. |
+| `jolt-engine.ts` | Motore Jolt in TypeScript (shift, default, remove, cardinality, modify, sort, …) per provare la spec dentro StraNiFi; verificato contro il Jolt di NiFi da `test:jolt`. |
+| `boring.ts`, `avro.ts` | Collegamento dei controller service (anche ereditati dai gruppi superiori), parametri, variabili, impostazioni delle code, schema Avro da un esempio. |
+| `services-admin.ts` | Servizi a livello di controller: elenco, creazione, modifica, attivazione ed eliminazione immediate (non passano dalla bozza). |
 | `highway.ts` | Modello dei test: grafo, percorso, uscite, campioni, attese e confronto. |
 | `highway-run.ts` | Esecuzione di un test su NiFi. |
 
@@ -137,7 +153,11 @@ Una bozza descrive un flusso come catene di nodi, non come un grafo libero:
 - **gestori** (`Sink`): una o più tappe (`SinkStage`), ognuna un funnel o un processor ripetuto *uno per tutti*,
   *uno per processor* o *a gruppi*. Le property possono usare `{{processor}}`, `{{relationship}}`, `{{group}}`,
   `{{sink}}`;
-- **Boring stuff**: `services`, `parameters`, `queues`;
+- **porte in più** di un process group: una `Lane` con `port` è una porta di ingresso in più (l'altra catena parte
+  da lì); `GroupNode.outs` sono le porte di uscita in più, ognuna con la sua destinazione fuori (`goto`). Da dentro ci
+  si arriva con "vai a" (`linkPoints`);
+- **Boring stuff**: `services` (quelli con `inherited` stanno in un gruppo superiore), `parameters`, `variables`
+  (variable registry della 1.x), `queues`;
 - **legame con NiFi**: `target` (process group di destinazione) e `bindings` (chiave del piano → id NiFi).
 
 Le bozze vengono salvate per origine (`stranifi:draft:<origin>`). `migrateDraft` aggiorna quelle salvate con
@@ -172,24 +192,30 @@ componente che esiste già su NiFi.
 
 1. fotografia del process group legato (`fetchSnapshot`, ricorsiva), servizi e parametri (`fetchBoring`);
 2. per ogni componente del piano: esiste (legato e compatibile) → confronto campo per campo; manca → creazione;
-   legato ma incompatibile (tipo cambiato, spostato di gruppo) → sostituzione;
+   legato ma incompatibile (tipo cambiato) → sostituzione; legato ma in un altro process group → **spostamento**
+   (`POST /snippets` + `PUT /snippets/{id}` con `parentGroupId`: stesso componente, niente da reinserire);
 3. per ogni componente legato che non è più nel piano → eliminazione (solo se non ha collegamenti non gestiti);
 4. connessioni: confronto di relationship, pieghe (solo con "riallinea"), impostazioni della coda; una connessione
    già presente tra gli stessi due componenti viene adottata;
-5. servizi e parametri: creazione, modifica (disattiva → modifica → riattiva), eliminazione;
+5. servizi, parametri e variabili: creazione, modifica (disattiva → modifica → riattiva), eliminazione. I servizi
+   ereditati si modificano nel gruppo dove stanno (l'operazione lo dice: `… del gruppo "X"`) e non vengono mai creati
+   né eliminati da qui. Le variabili usano la richiesta asincrona `variable-registry/update-requests`; sulla 2.x, che
+   non ha il variable registry, compare solo una nota;
 6. **blocchi**: processor coinvolti in esecuzione, code non vuote da eliminare, servizi in uso da processor attivi,
    process group sparito. Con un blocco non si può eseguire.
 
 Il risultato (`ops`, `blockers`, `notes`) è l'anteprima mostrata da `SyncBar`. Solo dopo la conferma parte
 `execute()`, in quest'ordine:
 
-1. eliminazioni di connessioni e componenti;
-2. process group contenitore (se si crea con "dentro un nuovo process group");
-3. parametri (i processor che li usano devono trovarli);
-4. servizi, in ordine di dipendenza;
-5. componenti nuovi e aggiornati;
-6. connessioni nuove e aggiornate;
-7. attivazione dei servizi validi ed eliminazione di quelli tolti dalla bozza.
+1. eliminazioni di connessioni e componenti (non i process group);
+2. spostamenti tra process group, poi eliminazione dei process group rimasti vuoti (prima degli spostamenti
+   cancellerebbe anche quello che va spostato fuori);
+3. process group contenitore (se si crea con "dentro un nuovo process group");
+4. parametri e variabili (i processor che li usano devono trovarli);
+5. servizi, in ordine di dipendenza;
+6. componenti nuovi e aggiornati;
+7. connessioni nuove e aggiornate;
+8. attivazione dei servizi validi ed eliminazione di quelli tolti dalla bozza.
 
 Se qualcosa fallisce **durante una creazione**, `rollback` cancella quello che era stato creato. Durante una modifica
 quello che è stato fatto resta e il messaggio lo dice: si sistema il problema e si riapplica (le operazioni già
@@ -210,8 +236,12 @@ Al termine `markDelivered` azzera i segni di "modificato" della bozza e i `bindi
   response, matched, …; a parità il percorso più lungo);
 - le altre destinazioni libere diventano rami, quelle già incontrate diventano "vai a";
 - la stessa relationship verso più destinazioni diventa un ramo in copia;
-- quello che non si sa rappresentare (gruppi con più porte, connessioni doppie, componenti non selezionati) resta
-  fuori dalla bozza e non viene legato: la sincronizzazione non lo tocca;
+- i process group con più porte: le porte di ingresso in più diventano lane con porta, quelle di uscita in più
+  `outs` con la loro destinazione fuori dal gruppo;
+- i servizi dei gruppi superiori usati dai processor entrano come servizi `inherited`, le variabili del gruppo in
+  `variables`;
+- quello che non si sa rappresentare (connessioni doppie, componenti non selezionati) resta fuori dalla bozza e non
+  viene legato: la sincronizzazione non lo tocca;
 - le regole globali vengono puntate al gestore che il flusso ha già, e le scelte uguali alle regole diventano "segue
   la regola".
 
@@ -224,9 +254,11 @@ operazioni.
  HighwayDialog ──graphOf(fetchLevel)──► HwGraph ──planRun(test)──► RunPlan ──runHighway()──► RunResult ──evaluate()──► esiti
 ```
 
-- `graphOf` legge **un livello** del process group aperto (i sottogruppi sono nodi interi) e lo trasforma in grafo.
-- `planRun` calcola il percorso: SINGLE = un processor; FLOW = visita in ampiezza dall'inizio, saltando gli esclusi
-  e fermandosi alle fini. Le **uscite** sono le relationship (o porte) che lasciano il percorso, anche quelle
+- `graphOf` legge il process group aperto e lo trasforma in grafo. I sottogruppi sono nodi interi, a meno che
+  l'utente li apra (`expand`): allora i loro componenti entrano nel grafo e le porte diventano un passaggio (la
+  connessione che entra nella porta prosegue fino ai componenti dentro, e nella copia viene ricreata).
+- `planRun` calcola il percorso: SINGLE = un processor; FLOW = visita in ampiezza dall'inizio (un componente, un
+  sottogruppo o una porta di ingresso del gruppo aperto), saltando gli esclusi e fermandosi alle fini. Le **uscite** sono le relationship (o porte) che lasciano il percorso, anche quelle
   terminate.
 - `runHighway` (`highway-run.ts`):
   1. copia i componenti del percorso con `POST /snippets` + `snippet-instance` in un process group temporaneo
@@ -235,7 +267,9 @@ operazioni.
   2. ritrova le copie confrontandole con gli originali (tipo, nome, posizione relativa); mette i processor copiati in
      TIMER_DRIVEN a 0 s e toglie l'auto-terminate dalle uscite, perché vengano catturate;
   3. un funnel di cattura per ogni uscita; un `GenerateFlowFile` per ogni campione (contenuto con
-     `${` neutralizzato in `$${`, attributi come property dinamiche più `stranifi.sample`);
+     `${` neutralizzato in `$${`, attributi come property dinamiche più `stranifi.sample`). I campioni binari viaggiano
+     in base64 e un `EncodeContent` in modalità decode li riporta ai byte originali; le property cambiate "solo
+     per il test" vengono applicate alle copie;
   4. aspetta che tutto sia valido, avvia, esegue i generatori una volta (Run Once), poi controlla lo stato fino a:
      tutti usciti, fermo da 4 s, massimo raggiunto, tempo scaduto o "Interrompi";
   5. ferma il gruppo, legge le code di cattura (attributi e contenuto fino a 1 MB, al massimo 20 flowfile per
@@ -244,7 +278,8 @@ operazioni.
 - `evaluate` confronta il risultato con l'output atteso (conteggi per uscita, attributi, contenuto).
 
 I test di Highway vengono salvati per origine (`stranifi:highway:<origin>`), uno per processor (`s:<id>`) e uno per
-process group (`f:<id>`).
+process group (`f:<id>`). La vista SUITE li rilancia tutti, uno dopo l'altro, e mostra l'esito di ognuno; l'elenco dei
+processor mette in cima gli ultimi provati (quanti, lo dicono le impostazioni).
 
 ## 5. Interfaccia
 
@@ -256,3 +291,23 @@ process group (`f:<id>`).
   a NiFi (che altrimenti uscirebbe dal process group).
 - Structure ha uno zoom (CSS `zoom` sul disegno, salvato in `localStorage`); i collegamenti a gomito dei rami
   (`BranchWires`) vengono misurati sul DOM e riportati alle coordinate del disegno.
+
+## 6. Lingua
+
+Il codice è scritto in italiano e l'interfaccia nasce in italiano. L'inglese è un dizionario (`i18n/en-*.ts`, coppie
+`[italiano, inglese]`) applicato al DOM già disegnato:
+
+- `tr(testo)` cerca la frase esatta (spazi normalizzati); altrimenti prova le frasi con segnaposto `{0}`, `{1}`,
+  compilate in espressioni regolari (prima quelle con più testo fisso). Anche le parti variabili passano dal dizionario,
+  così `servizio Errori eliminato` diventa `service Errors deleted`. Quello che non è nel dizionario resta com'è.
+- `translateTree(shadowRoot)` (`dom.ts`) traduce testi e attributi `title`, `placeholder`, `aria-label`, e con un
+  `MutationObserver` ritraduce quello che Preact riscrive. Un elemento che contiene solo testo spezzato in più nodi
+  (JSX con valori in mezzo) viene tradotto come frase intera. Ricorda l'originale di ogni nodo, così tornare
+  all'italiano non richiede di ridisegnare niente.
+- Non tocca quello che è dato e non interfaccia: `textarea`, `code`, `pre`, `.mono`, `[data-no-tr]`.
+- `window.confirm`, `alert` e `prompt` del content script passano da `trLines` (riga per riga); i titoli dei due
+  bottoni nella barra di NiFi vengono aggiornati al cambio di lingua.
+- I nomi predefiniti che finiscono su NiFi (`Nuovo flusso`, il gestore `Errori`) vengono creati nella lingua scelta.
+
+Per aggiungere una frase: scriverla in italiano nel componente e aggiungere la coppia in `en-5.ts` (o nel file della
+sua parte). `npm run test:i18n` apre l'interfaccia in inglese e segnala i testi visibili che sembrano ancora italiani.

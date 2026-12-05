@@ -56,24 +56,26 @@
   - [x] risultati: controlli ✓/✗, attributi nuovi o cambiati rispetto all'esempio, contenuto (JSON indentato), flowfile rimasti bloccati, messaggi di errore dei processor
   - [x] avvisi per processor che scrivono fuori (Put*, Publish*, InvokeHTTP… anche dentro i sottogruppi, con conferma) o consumano dati veri; gruppi di test rimasti rimovibili con un clic
 
+- [x] **Seconda tornata**
+  - [x] Modifica: gruppi con più porte di ingresso e di uscita (import, bozza con "⇥ porta", creazione e andata e ritorno)
+  - [x] Modifica: spostare un processor esistente in un nuovo process group (o fuori) senza ricrearlo
+  - [x] Life: prova del Jolt direttamente in StraNiFi (motore locale verificato contro il Jolt di NiFi, più "Verifica con NiFi")
+  - [x] Supporto completo NiFi 2.x: bottoni nella barra Angular, selezione sul canvas, refresh (Ctrl+R) e centratura via rotta
+  - [x] Boring stuff: variable registry di NiFi 1.x (lettura, modifica, eliminazione; su 2.x un avviso)
+  - [x] Boring stuff: controller service a livello di controller e servizi ereditati da gruppi superiori modificabili dalla bozza
+  - [x] Highway: sottogruppi apribili nel tratto, inizio da un sottogruppo o da una porta
+  - [x] Highway: esempi binari (base64) o grandi
+  - [x] Highway: suite di test salvate da rilanciare tutte insieme
+  - [x] Highway: property del singolo processor modificabili per il test (e salvabili nel processor)
+  - [x] Highway: in cima alla lista gli ultimi n processor provati (n nelle impostazioni)
+  - [x] Firefox (Manifest V3 con `browser_specific_settings`, `npm run test:firefox`)
+  - [x] Icona di Processor X nella barra di NiFi (due nastri che si incrociano, a contorno come le icone di NiFi)
+  - [x] Icone dell'estensione e pacchetto per la distribuzione (`npm run package` → zip per Chrome e Firefox)
+  - [x] Lingua inglese (dizionario italiano → inglese applicato a tutta la UI, anche a conferme e avvisi)
+  - [x] Impostazioni (⚙): lingua, chiusura automatica dopo una creazione, processor recenti in Highway, tempo massimo dei test
+
 ## Da fare più avanti
 
-- [ ] Modifica: gruppi con più porte di ingresso/uscita (oggi restano fuori dalla bozza, intatti)
-- [ ] Modifica: spostare un processor esistente in un nuovo process group senza ricrearlo (oggi viene ricreato)
-- [ ] Life: prova del Jolt direttamente in StraNiFi (oggi la prova si fa nel playground)
-- [ ] Supporto completo NiFi 2.x: bottoni nella barra Angular, selezione sul canvas, refresh e centratura
-- [ ] Boring stuff: variable registry di NiFi 1.x (oggi solo parameter context, che anche la 1.x supporta)
-- [ ] Boring stuff: controller service a livello di controller (reporting task, registry) e servizi ereditati da gruppi superiori modificabili
-- [ ] Highway: tratti che attraversano più livelli di process group (oggi: il gruppo aperto, i sottogruppi si provano interi) e inizio da un sottogruppo o da una porta
-- [ ] Highway: contenuti binari o grandi come esempio (oggi testo, preso da coda o incollato)
-- [ ] Highway: suite di test salvate da rilanciare tutte insieme
-- [ ] Highway: quando si testa un singolo processor, la possibilità di entrare dentro la sua interfaccia e modificarne le proprietà
-- [ ] Highway: la lista dei singoli processor mette in cima gli ultimi n processor già testati(n viene deciso nelle impostazioni)
-- [ ] Firefox (Manifest V3 con `browser_specific_settings`, niente `world: "MAIN"` dichiarativo)
-- [x] Icona di Processor X nella barra di NiFi (due nastri che si incrociano, a contorno come le icone di NiFi)
-- [ ] Icone dell'estensione (pagina estensioni del browser) e pacchetto per la distribuzione
-- [ ] Aggiungi lingua inglese
-- [ ] Aggiungi bottone che permette di modificare alcune impostazioni del tool StraNiFi(chiusura automatica dopo conferma, lingua, cronologia processor, etc..)
 - [ ] **nifAI**: integrazione con l'AI, pensata prima di tutto per il copia e incolla (anche con chat gratuite, senza abbonamento)
   - [ ] **Formato compatto per AI** (`ai-format.ts`, JSON `"format": "stranifi-ai/1"`) derivato da `StructureDraft`: catena, regole, gestori, servizi, parametri; niente UUID, posizioni, stili, bundle né property al default
     - [ ] chiavi leggibili (niente abbreviazioni o array posizionali: il risparmio viene da ciò che si toglie, non da come si abbrevia)

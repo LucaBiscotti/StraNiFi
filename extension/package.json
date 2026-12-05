@@ -16,6 +16,7 @@
     "test:jolt": "node test/integration/jolt.int.ts",
     "test:e2e": "node build.mjs && node test/e2e/ui.e2e.ts",
     "test:e2e2": "node build.mjs && node test/e2e/ui2.e2e.ts",
+    "test:i18n": "npm run build && node test/e2e/i18n.e2e.ts",
     "test:firefox": "node build.mjs && node test/e2e/firefox.e2e.ts"
   },
   "license": "UNLICENSED",

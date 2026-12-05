@@ -62,6 +62,11 @@ try {
   }
 
   // Processor X: il catalogo arriva dalle API (fetch dalla pagina) e il picker trova i processor.
+  // La 1.x copre la pagina con uno splash finché il canvas non è pronto.
+  await page.waitForFunction(() => {
+    const s = document.getElementById('splash');
+    return !s || getComputedStyle(s).display === 'none' || s.offsetParent === null;
+  }, { timeout: 60000 });
   await page.click('.stranifi-btn[title^="Processor X"]');
   const $ = (sel: string) => `#stranifi-root >>> ${sel}`;
   await page.waitForSelector($('.plus'), { timeout: 30000 });

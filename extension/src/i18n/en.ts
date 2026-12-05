@@ -1,0 +1,8 @@
+// Dizionario italiano → inglese, diviso in più file solo per comodità.
+import { P1 } from './en-1.ts';
+import { P2 } from './en-2.ts';
+import { P3 } from './en-3.ts';
+import { P4 } from './en-4.ts';
+import { P5 } from './en-5.ts';
+
+export const EN: [string, string][] = [...P1, ...P2, ...P3, ...P4, ...P5];
