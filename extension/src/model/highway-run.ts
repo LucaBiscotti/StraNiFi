@@ -533,7 +533,7 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
     if (tempId) {
       if (plan.keep) {
         result.keptGroupId = tempId;
-        notes.push('Il gruppo di test è rimasto sul canvas: cancellalo quando hai finito (o usa "Rimuovi" in Highway).');
+        notes.push('Il gruppo di test è rimasto sul canvas: cancellalo quando hai finito (o usa "Rimuovi" in Autostrade).');
       } else {
         progress('Pulizia…');
         try {

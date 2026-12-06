@@ -344,7 +344,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
 
   return (
     <>
-      <Header title="Highway" svg={HIGHWAY_SVG} info={info} adapter={adapter} onClose={onClose}>
+      <Header title="Autostrade" svg={HIGHWAY_SVG} info={info} adapter={adapter} onClose={onClose}>
         <div class="steps">
           {(['flow', 'single', 'suite'] as Mode[]).map((m) => (
             <button key={m} class={'step' + (mode === m ? ' on' : '')} onClick={() => switchMode(m)}>
@@ -418,13 +418,13 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
                 <div class="grow" />
                 {start && (
                   <span class="muted hw-what">
-                    {mode === 'single' ? `${start.name} (${shortType(start.type ?? '')})` : `da ${start.name}`}
+                    {mode === 'single' ? `${start.name} (${shortType(start.type ?? '')})` : `da "${start.name}"`}
                   </span>
                 )}
               </div>
               <div class="hw-content">
                 {!test ? (
-                  <div class="hint">Scegli a sinistra il processor da provare (o selezionalo sul canvas prima di aprire Highway).</div>
+                  <div class="hint">Scegli a sinistra il processor da provare (o selezionalo sul canvas prima di aprire Autostrade).</div>
                 ) : tab === 'path' ? (
                   <FlowGraph
                     graph={graph}

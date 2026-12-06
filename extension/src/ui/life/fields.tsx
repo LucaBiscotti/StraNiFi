@@ -91,6 +91,7 @@ export function PropField({ desc, node, edit }: { desc: PropDesc; node: PropsHol
             EL
           </span>
         )}
+        {touched && <span class="mod"> · modificata</span>}
       </div>
       <div class="row">
         {input}
@@ -205,7 +206,7 @@ export function PropertyForm({
     <>
       {view.required.length > 0 && (
         <>
-          <h3>Da compilare</h3>
+          <h3>{view.required.some((d) => !d.required || d.defaultValue !== undefined) ? 'Principali' : 'Da compilare'}</h3>
           {view.required.map((d) => (
             <PropField key={d.name} desc={d} node={node} edit={edit} />
           ))}

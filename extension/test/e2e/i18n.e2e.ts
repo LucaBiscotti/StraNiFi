@@ -21,7 +21,7 @@ const origin = `https://localhost:${port}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Parole che in un testo inglese non dovrebbero comparire.
-const ITALIAN = /\b(il|della|delle|dello|nella|nel|sono|non|una|questo|questa|bozza|gruppo|nessun[oa]?|anche|oppure|dopo|prima|ogni|tutti|crea|apri|scegli|aggiungi|elimina|modifica|chiudi|annulla|prova|uscita|ingresso|flusso)\b/i;
+const ITALIAN = /\b(il|se|esiste|attributo|valore|testo|espressione|ramo|regola|strada|condizione|della|delle|dello|nella|nel|sono|non|una|questo|questa|bozza|gruppo|nessun[oa]?|anche|oppure|dopo|prima|ogni|tutti|crea|apri|scegli|aggiungi|elimina|modifica|chiudi|annulla|prova|uscita|ingresso|flusso)\b/i;
 
 async function italianLeft(page: Page): Promise<string[]> {
   const texts: string[] = await page.evaluate(() => {
@@ -85,8 +85,22 @@ try {
     throw new Error(`non trovato: ${sel} "${text}"`);
   };
 
+  // Tooltip dei pulsanti nella barra, come quelli di NiFi: solo il nome.
+  const tooltip = async (id: string) => {
+    const b = (await page.$(`.stranifi-btn[data-stranifi="${id}"]`))!;
+    const box = (await b.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await sleep(200);
+    const t = await page.$eval('.stranifi-tip', (e) => e.textContent).catch(() => null);
+    await page.mouse.move(5, 500);
+    return t;
+  };
+  assert.equal(await tooltip('x'), 'Processor X');
+  assert.equal(await tooltip('highway'), 'Autostrade');
+  assert.equal(await page.$('.stranifi-btn[title]'), null, 'nessun title del browser sui pulsanti');
+
   // Processor X → impostazioni → English.
-  await page.click('.stranifi-btn[title^="Processor X"]');
+  await page.click('.stranifi-btn[data-stranifi="x"]');
   await page.waitForSelector($('.gear'));
   await page.click($('.gear'));
   await page.waitForSelector($('.picker.settings select'));
@@ -102,14 +116,12 @@ try {
   await page.click($('.picker.settings footer .btn.primary'));
   await page.waitForSelector($('.picker.settings'), { hidden: true, timeout: 5000 });
 
-  const title = await page.$eval('.stranifi-btn[title*="Processor X"]', (b) => (b as HTMLButtonElement).title);
-  assert.equal(title, 'Processor X — build a flow', 'titolo del bottone tradotto');
 
   await page.waitForSelector($('.step'), { timeout: 60000 });
   await sleep(1500);
   // Bozza con due processor, per avere qualcosa da mostrare in Life e Boring stuff.
   await clickText('.footer .btn', 'New draft').catch(() => undefined);
-  for (const type of ['GenerateFlowFile', 'EvaluateJsonPath']) {
+  for (const type of ['GenerateFlowFile', 'EvaluateJsonPath', 'RouteOnAttribute', 'UpdateAttribute']) {
     await page.waitForSelector($('.plus'));
     await (await page.$$($('.plus'))).at(-1)!.click();
     await page.waitForSelector($('.picker input'));
@@ -126,6 +138,25 @@ try {
     await sleep(800);
     await page.screenshot({ path: `${shots}/en-${i + 1}-${step.split(' ')[0].toLowerCase()}.png` });
     leftovers.set(step, await italianLeft(page));
+  }
+
+  // Life, un processor alla volta: editor dedicati (tendine comprese) e funzioni dell'Expression Language.
+  await clickText('.step', 'Life');
+  await sleep(800);
+  for (let i = 0; i < 4; i++) {
+    const kind = await page.$eval($('.life-head .muted'), (e) => e.textContent ?? '').catch(() => '');
+    const road = await page.$($('input[placeholder*="new road"]'));
+    if (road && !(await page.$($('.box.route')))) {
+      await road.type('json');
+      await page.keyboard.press('Enter');
+      await sleep(300);
+    }
+    await clickText('h3.toggle', 'Expression Language').catch(() => undefined);
+    await sleep(300);
+    await page.screenshot({ path: `${shots}/en-life-${i + 1}.png` });
+    leftovers.set(`Life ${i + 1} (${kind})`, await italianLeft(page));
+    await clickText('.life-head .btn', 'NEXT').catch(() => undefined);
+    await sleep(600);
   }
 
   // Ritorno all'italiano: i testi tornano com'erano.
@@ -145,7 +176,9 @@ try {
   // Highway.
   await page.evaluate(() => document.getElementById('stranifi-root')!.shadowRoot!.querySelector<HTMLButtonElement>('.dlg-head .close:not(.gear)')?.click());
   await sleep(500);
-  await page.click('.stranifi-btn[title^="Highway"]');
+  assert.equal(await tooltip('highway'), 'Highway', 'nome del pulsante tradotto');
+  assert.equal(await page.$eval('.stranifi-btn[data-stranifi="highway"]', (b) => b.getAttribute('aria-label')), 'Highway');
+  await page.click('.stranifi-btn[data-stranifi="highway"]');
   await sleep(2500);
   await page.screenshot({ path: `${shots}/en-4-highway.png` });
   leftovers.set('Highway', await italianLeft(page));

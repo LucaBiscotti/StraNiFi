@@ -76,7 +76,7 @@ try {
   console.log('bottoni nella barra di NiFi:', inToolbar);
   await page.screenshot({ path: `${shots}/1-toolbar.png`, clip: { x: 0, y: 0, width: 1000, height: 70 } });
 
-  await page.click('.stranifi-btn[title^="Processor X"]');
+  await page.click('.stranifi-btn[data-stranifi="x"]');
   const $ = (sel: string) => `#stranifi-root >>> ${sel}`;
   await page.waitForSelector($('.plus'), { timeout: 30000 });
 
@@ -228,7 +228,7 @@ try {
   await new Promise((r) => setTimeout(r, 1500));
   await page.screenshot({ path: `${shots}/8-inside-group.png` });
   await page.waitForSelector('.stranifi-btn', { timeout: 30000 });
-  await page.click('.stranifi-btn[title^="Processor X"]');
+  await page.click('.stranifi-btn[data-stranifi="x"]');
   await page.waitForSelector($('.footer'));
   await clickText('.footer .btn', 'Nuova bozza');
   await clickText('.footer .btn', 'Importa dal canvas');
@@ -406,7 +406,7 @@ try {
   await page.waitForSelector($('.overlay'), { hidden: true });
   await page.goto(`${origin}/nifi/?processGroupId=${groupId}`, { waitUntil: 'networkidle2' });
   await page.waitForSelector('.stranifi-btn', { timeout: 30000 });
-  await page.click('.stranifi-btn[title^="Highway"]');
+  await page.click('.stranifi-btn[data-stranifi="highway"]');
   await page.waitForSelector($('.hw-list li'), { timeout: 30000 });
   await clickText('.hw-list li', 'RouteOnAttribute');
   const typeIn = async (el: any, text: string) => {

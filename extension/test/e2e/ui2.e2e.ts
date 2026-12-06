@@ -101,7 +101,7 @@ try {
     await page.waitForSelector($('.footer'));
     await clickText('.footer .btn', 'Nuova bozza').catch(() => undefined);
   };
-  await page.click('.stranifi-btn[title^="Processor X"]');
+  await page.click('.stranifi-btn[data-stranifi="x"]');
   await newDraft();
   await clickText('.footer .btn', 'Importa dal canvas');
   await page.waitForSelector($('.box.linked'), { timeout: 30000 });

@@ -50,7 +50,9 @@ della pagina, che porta i cookie di sessione e l'origine giusta (`nifi/api.ts`).
    traduzione (`translateTree`, vedi § 6).
 5. Sull'host blocca la propagazione di tastiera e appunti (`keydown`, `keyup`, `keypress`, `copy`, `cut`, `paste`):
    NiFi ascolta la tastiera su tutta la pagina (Canc cancella la selezione del canvas, Ctrl+A seleziona tutto).
-6. L'adattatore monta i due bottoni (`X_SVG`, `HIGHWAY_SVG` in `ui/icons.tsx`) nella barra dei componenti.
+6. L'adattatore monta i due bottoni (`X_SVG`, `HIGHWAY_SVG` in `ui/icons.tsx`) nella barra dei componenti. Non hanno
+   un `title` del browser: `attachTooltip` mostra sotto al bottone un riquadro con il solo nome, come i pulsanti di
+   NiFi (sulla 1.x lo stile del qtip di NiFi copiato, sulla 2.x la classe `tooltip` di NiFi, che segue il tema).
 
 ### Adattatori di versione (`src/adapters/`)
 
@@ -118,7 +120,8 @@ parametro, così i test d'integrazione gli passano un client Node con le credenz
 | `sync.ts` | Piano + stato attuale di NiFi → elenco di operazioni (anteprima) → esecuzione. |
 | `relayout.ts` | "⟲ Riallinea": solo posizioni e pieghe dei componenti già su NiFi. |
 | `apply.ts` | Primo punto libero sul canvas per un flusso nuovo. |
-| `life.ts`, `el.ts`, `schedule.ts`, `jolt.ts` | Aiuti di Life: property da mostrare, JsonPath, condizioni senza Expression Language, scheduling in linguaggio semplice, link al Jolt playground. |
+| `life.ts`, `el.ts`, `schedule.ts`, `jolt.ts` | Aiuti di Life: property da mostrare (con le facoltative "principali", es. Custom Text di GenerateFlowFile), JsonPath, condizioni senza Expression Language, scheduling in linguaggio semplice, link al Jolt playground. |
+| `el-functions.ts` | Catalogo delle funzioni dell'Expression Language di NiFi (categoria, esempio da inserire, descrizione in italiano e in inglese) e ricerca, per il riquadro `ui/life/ElHelp.tsx`. |
 | `jolt-engine.ts` | Motore Jolt in TypeScript (shift, default, remove, cardinality, modify, sort, …) per provare la spec dentro StraNiFi; verificato contro il Jolt di NiFi da `test:jolt`. |
 | `boring.ts`, `avro.ts` | Collegamento dei controller service (anche ereditati dai gruppi superiori), parametri, variabili, impostazioni delle code, schema Avro da un esempio. |
 | `services-admin.ts` | Servizi a livello di controller: elenco, creazione, modifica, attivazione ed eliminazione immediate (non passano dalla bozza). |
@@ -250,6 +253,8 @@ operazioni.
 
 ## 4. Highway
 
+Nell'interfaccia italiana si chiama **Autostrade** (in inglese **Highway**); nel codice resta `highway`.
+
 ```
  HighwayDialog ──graphOf(fetchLevel)──► HwGraph ──planRun(test)──► RunPlan ──runHighway()──► RunResult ──evaluate()──► esiti
 ```
@@ -305,9 +310,14 @@ Il codice è scritto in italiano e l'interfaccia nasce in italiano. L'inglese è
   (JSX con valori in mezzo) viene tradotto come frase intera. Ricorda l'originale di ogni nodo, così tornare
   all'italiano non richiede di ridisegnare niente.
 - Non tocca quello che è dato e non interfaccia: `textarea`, `code`, `pre`, `.mono`, `[data-no-tr]`.
-- `window.confirm`, `alert` e `prompt` del content script passano da `trLines` (riga per riga); i titoli dei due
-  bottoni nella barra di NiFi vengono aggiornati al cambio di lingua.
+- `window.confirm`, `alert` e `prompt` del content script passano da `trLines` (riga per riga); il nome dei due
+  bottoni nella barra di NiFi (tooltip e `aria-label`) segue la lingua: "Autostrade" diventa "Highway".
+- Le descrizioni delle funzioni dell'Expression Language sono già bilingui nel catalogo (`el-functions.ts`) e stanno
+  in elementi `[data-no-tr]`: il componente sceglie la lingua da sé.
+- Il CSS non contiene testi da leggere (un `content:` in italiano non si potrebbe tradurre): tutto il testo sta nel DOM.
 - I nomi predefiniti che finiscono su NiFi (`Nuovo flusso`, il gestore `Errori`) vengono creati nella lingua scelta.
 
-Per aggiungere una frase: scriverla in italiano nel componente e aggiungere la coppia in `en-5.ts` (o nel file della
-sua parte). `npm run test:i18n` apre l'interfaccia in inglese e segnala i testi visibili che sembrano ancora italiani.
+Per aggiungere una frase: scriverla in italiano nel componente e aggiungere la coppia in `en-6.ts` (o nel file della
+sua parte). Attenzione alle frasi composte da JSX con valori in mezzo (`{n} su {m} riusciti.`): nel DOM sono più nodi
+di testo, e se l'elemento contiene solo testo serve la frase intera con i segnaposto. `npm run test:i18n` apre
+l'interfaccia in inglese e segnala i testi visibili che sembrano ancora italiani.

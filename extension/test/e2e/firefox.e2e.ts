@@ -67,7 +67,7 @@ try {
     const s = document.getElementById('splash');
     return !s || getComputedStyle(s).display === 'none' || s.offsetParent === null;
   }, { timeout: 60000 });
-  await page.click('.stranifi-btn[title^="Processor X"]');
+  await page.click('.stranifi-btn[data-stranifi="x"]');
   const $ = (sel: string) => `#stranifi-root >>> ${sel}`;
   await page.waitForSelector($('.plus'), { timeout: 30000 });
   await page.$$($('.plus')).then((p) => p.at(-1)!.click());

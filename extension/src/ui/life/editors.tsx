@@ -9,6 +9,7 @@ import { evalJsonPath, joltKeys, jsonPathNeedsJson, jsonPaths, valueFromEL, valu
 import {
   DYNAMIC_REL_PLACEHOLDER,
   setProp,
+  newRelBranch,
   setRelTarget,
   type ProcessorNode,
 } from '../../model/structure.ts';
@@ -94,12 +95,29 @@ function RouteRule({ name, value, onChange, onRemove }: { name: string; value: s
   const parsed = value === DYNAMIC_REL_PLACEHOLDER || !value.trim() ? undefined : fromEL(value);
   const blank = value === DYNAMIC_REL_PLACEHOLDER || !value.trim();
   const [advanced, setAdvanced] = useState(!blank && !parsed);
+  // Le condizioni in lavorazione stanno qui: finché non sono complete la property tiene l'ultima espressione
+  // valida, ma l'editor mostra quello che l'utente sta scrivendo (non torna indietro a ogni modifica).
   const [draftSet, setDraftSet] = useState<ConditionSet>(parsed ?? { join: 'and', conditions: [{ attribute: '', op: 'equals', value: '' }] });
-  const set = parsed ?? draftSet;
+  const [written, setWritten] = useState(value);
+  let set = draftSet;
+  if (value !== written) {
+    // La property è cambiata da fuori (altro editor, aggiornamento da NiFi): si riparte da lì.
+    setWritten(value);
+    if (parsed) {
+      setDraftSet(parsed);
+      set = parsed;
+    }
+  }
+  const complete = (s: ConditionSet) => s.conditions.every((c) => c.attribute.trim() && (!OPS.find((o) => o.op === c.op)!.needsValue || c.value !== ''));
+  const pending = !complete(set) || (!blank && toEL(set) !== value);
   const onSet = (s: ConditionSet) => {
     setDraftSet(s);
     // Scrivo l'EL solo quando le condizioni sono complete.
-    if (s.conditions.every((c) => c.attribute.trim() && (!OPS.find((o) => o.op === c.op)!.needsValue || c.value !== ''))) onChange(toEL(s));
+    if (complete(s)) {
+      const el = toEL(s);
+      setWritten(el);
+      onChange(el);
+    }
   };
   return (
     <div class="box route">
@@ -130,6 +148,11 @@ function RouteRule({ name, value, onChange, onRemove }: { name: string; value: s
           <code>{value}</code>
         </div>
       )}
+      {!advanced && !blank && pending && (
+        <div class="muted" style={{ marginTop: '4px' }}>
+          Condizioni da completare: finché mancano dei campi resta valida l'espressione qui sopra.
+        </div>
+      )}
       {blank && <div class="muted" style={{ marginTop: '6px' }}>Ancora da configurare: finché è così la regola non è mai vera.</div>}
     </div>
   );
@@ -147,7 +170,7 @@ export function RouteEditor({ node, def, edit }: EditorProps) {
       setProp(n, name, DYNAMIC_REL_PLACEHOLDER);
       if (byName && !n.extraRels.includes(name)) {
         n.extraRels.push(name);
-        setRelTarget(n, name, { kind: 'branch', branchUid: 'new' });
+        setRelTarget(n, name, newRelBranch(n));
       }
     });
     setNewName('');
@@ -210,9 +233,14 @@ const VALUE_MODES: { mode: ValueSpec['mode']; label: string }[] = [
 ];
 
 function ValueEditor({ value, set }: { value: string; set: (v: string) => void }) {
-  const spec = valueFromEL(value);
+  // "espressione" si sceglie a mano: un'espressione semplice (${filename}, ${UUID()}…) altrimenti verrebbe
+  // riconosciuta come un'altra modalità e la tendina tornerebbe indietro.
+  const [asExpr, setAsExpr] = useState(false);
+  const parsed = valueFromEL(value);
+  const spec: ValueSpec = asExpr && parsed.mode !== 'expr' ? { mode: 'expr', expr: value } : parsed;
   const change = (s: ValueSpec) => set(valueToEL(s));
   const switchTo = (mode: ValueSpec['mode']) => {
+    setAsExpr(mode === 'expr');
     const s: ValueSpec =
       mode === 'text'
         ? { mode, text: '' }

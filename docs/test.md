@@ -13,6 +13,7 @@ StraNiFi ha quattro livelli di test. I primi due non toccano il browser; gli alt
 | End-to-end 2.x | `npm run test:e2e2 -- 8443` | sì | Chrome | ~1 minuto |
 | End-to-end Firefox | `npm run test:firefox -- 9443` (o `8443`) | sì | Firefox | ~1 minuto |
 | End-to-end inglese | `npm run test:i18n -- 9443` (o `8443`) | sì | Chrome | ~1 minuto |
+| End-to-end editor | `npm run test:editors -- 9443` (o `8443`) | sì | Chrome | ~1 minuto |
 
 I test sono file TypeScript eseguiti direttamente da Node 24 (type stripping nativo), con `node:test` e
 `node:assert/strict`: non c'è un framework di test né un passaggio di compilazione.
@@ -37,20 +38,20 @@ richieste vanno a `localhost`: non copiare questa impostazione in codice che par
 
 ## 2. Unit (`npm test`)
 
-`node --test "test/**/*.test.ts"`: 77 test in otto file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
+`node --test "test/**/*.test.ts"`: 80 test in otto file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
 `src/i18n/`. Nessuna rete, nessun DOM. Il catalogo dei processor è finto (`CatalogLike` con poche relationship per
 tipo).
 
 | File | Test | Cosa copre |
 | --- | --- | --- |
-| `compile.test.ts` | 9 | Bozza → piano: pattern e relationship principali, catena lineare con le regole di default, gestore individuale con segnaposto, rami di RouteOnAttribute con relationship dinamica, ramo vuoto (funnel al posto del +), process group con porte, avvisi (input vietato, bozza vuota), fine catena, code che girano al largo degli altri componenti. |
+| `compile.test.ts` | 10 | Bozza → piano: pattern e relationship principali, catena lineare con le regole di default, gestore individuale con segnaposto, rami di RouteOnAttribute con relationship dinamica, ramo vuoto (funnel al posto del +), process group con porte, avvisi (input vietato, bozza vuota), fine catena, code che girano al largo degli altri componenti. Regola tolta e rimessa che torna nel suo ramo; relationship aggiunte e tolte da un ramo (menu sull'etichetta). |
 | `import.test.ts` | 14 | Piano → canvas simulato → import → stesso piano. Catena con gestore condiviso e retry, rami, gruppo con porte, gruppo con più porte di ingresso e di uscita, flussi che si ricongiungono ("vai a"), connessioni verso componenti fuori selezione, uscite in più e copie, regole che riusano il gestore esistente, gestori a tappe (uno per processor, poi gruppi 2+2; uno per tutti poi uno per tutti; gruppi uniti dalla tappa precedente; individuale → individuale). |
 | `highway.test.ts` | 12 | Grafo del gruppo (sorgenti, property dinamiche, destinazioni fuori), percorso (esclusi, fine, funnel di parcheggio), uscite, piano di corsa ed errori, GenerateFlowFile (property per etichetta, EL neutralizzata nel contenuto), attese e verdetto, differenze di attributi, rischi e contenuto binario, sottogruppi aperti e chiusi, inizio da un sottogruppo o da una porta, campioni binari, property cambiate per il test, suite e processor recenti. |
 | `jolt.test.ts` | 20 | Il motore Jolt di StraNiFi sui casi di `jolt-cases.ts` (shift con jolly e riferimenti, default, remove, cardinality, modify, sort, catene di operazioni) ed errori sulle spec non valide. Gli stessi casi passano da NiFi in `test:jolt`. |
 | `i18n.test.ts` | 4 | Traduzione: italiano invariato, frasi esatte con gli spazi intorno, segnaposto (anche con la parte variabile tradotta), nessuna frase con due traduzioni diverse nel dizionario. |
 | `boring.test.ts` | 7 | Schema Avro da JSON/CSV, scelta dell'implementazione di un servizio, collegamento automatico dei servizi anche a catena, riuso di quelli esistenti, parametri (da property a parametro e dove è usato), impostazioni delle code con eccezioni. |
 | `life.test.ts` | 4 | Scheduling da testo libero e ritorno, condizioni di RouteOnAttribute ↔ EL, link del Jolt playground andata e ritorno. |
-| `life-helpers.test.ts` | 7 | Gruppi di property, aggiornamento da NiFi senza perdere le modifiche locali, JsonPath (percorsi, valutazione, liste e oggetti che richiedono Return Type json), UpdateAttribute valori ↔ EL, nomi delle property di Jolt in 1.x e 2.x, dipendenze tra property. |
+| `life-helpers.test.ts` | 9 | Gruppi di property, aggiornamento da NiFi senza perdere le modifiche locali, JsonPath (percorsi, valutazione, liste e oggetti che richiedono Return Type json), UpdateAttribute valori ↔ EL, nomi delle property di Jolt in 1.x e 2.x, dipendenze tra property. Custom Text di GenerateFlowFile tra le property principali; catalogo delle funzioni EL (niente doppioni, testi nelle due lingue) e ricerca in italiano e in inglese. |
 
 ### Gli aiuti di `import.test.ts`
 
@@ -168,7 +169,8 @@ Per vedere il browser durante la prova, cambiare temporaneamente `headless: true
 | --- | --- | --- |
 | `ui2.e2e.ts` | `npm run test:e2e2 -- 8443` | NiFi 2.x: i due pulsanti nella barra Angular, la selezione di un processor sul canvas importata da sola, la creazione con aggiornamento del canvas e centratura sul gruppo nuovo (screenshot `v2-*`). Crea e cancella `StraNiFi v2 e2e`. |
 | `firefox.e2e.ts` | `npm run test:firefox -- 9443` (o `8443`) | Firefox con `dist-firefox/` installata come estensione temporanea: pulsanti nella barra, catalogo letto con la `fetch` della pagina, picker dei processor; sulla 1.x anche il ponte verso il MAIN world. Non crea niente. |
-| `i18n.e2e.ts` | `npm run test:i18n -- 9443` (o `8443`) | Passa a English dalle impostazioni, costruisce una bozza di due processor, apre Structure, Life, Boring stuff e Highway e fa uno screenshot di ognuna (`en-*`). Stampa i testi visibili che sembrano ancora italiani (da guardare, non fanno fallire il test); controlla che il titolo dei pulsanti sia tradotto e che si torni all'italiano. Non crea niente su NiFi. |
+| `i18n.e2e.ts` | `npm run test:i18n -- 9443` (o `8443`) | Controlla i tooltip dei pulsanti nella barra (solo il nome, "Autostrade" in italiano e "Highway" in inglese, nessun `title` del browser). Passa a English dalle impostazioni, costruisce una bozza di quattro processor (GenerateFlowFile, EvaluateJsonPath, RouteOnAttribute, UpdateAttribute), apre Structure, Life, Boring stuff e Autostrade e fa uno screenshot di ognuna (`en-*`); in Life passa da un processor all'altro, aggiunge una regola a RouteOnAttribute e apre le funzioni dell'Expression Language (`en-life-*`). Stampa i testi visibili, comprese le voci delle tendine, che sembrano ancora italiani (da guardare, non fanno fallire il test) e controlla che si torni all'italiano. Non crea niente su NiFi. |
+| `editors.e2e.ts` | `npm run test:editors -- 9443` (o `8443`) | Solo sulla bozza, niente su NiFi. RouteOnAttribute: da un confronto senza valore ("esiste") a uno con valore e ritorno, poi una seconda condizione. UpdateAttribute: "espressione" scelta da ogni altra modalità. Funzioni EL: ricerca ("maiuscol") e **Inserisci** al cursore dentro `${filename}`. Rami: regola tolta in Life (ramo senza relationship), rimessa (torna nello stesso ramo), relationship aggiunta e tolta dal menu sull'etichetta, menu che si chiude cliccando fuori. Screenshot `ed-*`. |
 
 ## 6. Cosa resta su NiFi
 
@@ -181,7 +183,7 @@ cancella (per nome) prima di ricrearli.
 | `test:highway` | `StraNiFi highway demo` (fermo) | lo stesso, con eventuali gruppi di test rimasti dentro |
 | `test:e2e` | `Flusso e2e`, `Flusso e2e boring`, il contesto `Flusso e2e boring parametri` | tutti i gruppi e i contesti il cui nome inizia con `Flusso e2e` |
 | `test:e2e2` | niente (cancella `StraNiFi v2 e2e` alla fine) | `StraNiFi v2 e2e` |
-| `test:jolt`, `test:firefox`, `test:i18n` | niente | — |
+| `test:jolt`, `test:firefox`, `test:i18n`, `test:editors` | niente | — |
 
 I gruppi temporanei di Highway (`StraNiFi Highway …`) vengono sempre rimossi a fine prova, tranne quando il test
 chiede esplicitamente di lasciarli (e poi li rimuove lui).
@@ -195,8 +197,8 @@ Per ripartire da zero: `docker compose down -v` e `docker compose up -d` (cancel
 | Logica pura (conversioni, calcoli, validazioni) | Un `test(...)` nel file unit del modulo, o un file nuovo `test/<modulo>.test.ts` (viene preso in automatico dal glob). |
 | Qualcosa che Structure crea su NiFi | `compile.test.ts` per il piano, `import.test.ts` con `roundTrip` per il ritorno, poi una sezione in `apply.int.ts`: crea, `expectNoop`, reimporta, `expectNoop`. |
 | Scrittura o lettura dell'API di NiFi | `apply.int.ts` (o `highway.int.ts`), lanciato su **entrambe** le porte: le differenze 1.x/2.x escono qui. |
-| Interfaccia (un pannello, un pulsante, un editor) | Un passo in `ui.e2e.ts` con uno screenshot numerato. Selettori sulle classi CSS di `styles.ts` e sui testi dei pulsanti (`clickText`). |
-| Un testo nuovo nell'interfaccia | La sua traduzione nel dizionario (`src/i18n/en-5.ts`); `npm test` controlla che non ci siano doppioni in conflitto, `npm run test:i18n` che non resti italiano a vista. |
+| Interfaccia (un pannello, un pulsante, un editor) | Un passo in `ui.e2e.ts` con uno screenshot numerato (per gli editor di Life e i rami, che non serve creare su NiFi: `editors.e2e.ts`). Selettori sulle classi CSS di `styles.ts` e sui testi dei pulsanti (`clickText`). |
+| Un testo nuovo nell'interfaccia | La sua traduzione nel dizionario (`src/i18n/en-6.ts`); `npm test` controlla che non ci siano doppioni in conflitto, `npm run test:i18n` che non resti italiano a vista. |
 
 Regole pratiche:
 
@@ -216,5 +218,5 @@ Regole pratiche:
 4. `npm run test:highway -- 9443` e `npm run test:highway -- 8443`
 5. `npm run test:jolt -- 9443` e `npm run test:jolt -- 8443`
 6. `npm run test:e2e -- 9443` e `npm run test:e2e2 -- 8443`, poi controllo degli screenshot in `extension/test-results/`
-7. `npm run test:firefox -- 9443` e `-- 8443`; `npm run test:i18n -- 9443` e `-- 8443`
+7. `npm run test:firefox -- 9443` e `-- 8443`; `npm run test:i18n -- 9443` e `-- 8443`; `npm run test:editors -- 9443` e `-- 8443`
 8. Una prova a mano dell'estensione caricata da `dist/` (e da `dist-firefox/`), sulla funzione cambiata.

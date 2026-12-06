@@ -9,6 +9,7 @@
 // uno per tutti o a gruppi, secondo come si dividono i processor. Se qualcosa non torna, quei componenti restano
 // nel flusso come nodi normali (prima si prova a tenere almeno i componenti finali come gestori).
 
+import { tr } from '../i18n/i18n.ts';
 import type { CatalogLike } from '../nifi/catalog.ts';
 import type { SnapComponent, SnapConnection, SnapProcessor } from '../nifi/snapshot.ts';
 import { connKey, fillTemplate } from './compile.ts';
@@ -279,7 +280,7 @@ function infer(
     if (funnel) {
       // I funnel su NiFi non hanno nome: conta solo come si dividono i processor.
       grouping = vs.length === 1 ? 'shared' : prevLocal && vs.every(one) ? 'individual' : 'custom';
-      base = k === 0 ? 'Raccolta' : '';
+      base = k === 0 ? tr('Raccolta') : '';
       if (grouping === 'custom') vs.forEach((v, i) => groupsNamed.push({ v, g: String.fromCharCode(65 + (i % 26)) + (i >= 26 ? i : '') }));
     } else if (indivBases.length && indivBases.every((b) => b !== undefined && b === indivBases[0])) {
       grouping = 'individual';

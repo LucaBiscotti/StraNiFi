@@ -6,8 +6,10 @@ import {
   groupNodes,
   matchPattern,
   newProcessorNode,
+  newRelBranch,
   pickMainRels,
   setRelTarget,
+  toggleBranchRel,
   type StructureDraft,
 } from '../src/model/structure.ts';
 import type { CatalogLike } from '../src/nifi/catalog.ts';
@@ -116,6 +118,33 @@ test('rami: RouteOnAttribute con relationship dinamica', () => {
   assert.ok(comp(plan, 'Ramo JSON').position.x > comp(plan, 'Smista').position.x);
   // ogni catena ha il suo funnel di fine
   assert.equal(plan.components.filter((c) => c.name === 'fine').length, 2);
+});
+
+test('rami: una regola tolta e rimessa torna nel suo ramo; scelta dalla etichetta', () => {
+  const d = defaultDraft();
+  const route = proc('RouteOnAttribute', 'Smista');
+  route.extraRels.push('json');
+  setRelTarget(route, 'json', { kind: 'branch', branchUid: 'new' });
+  route.branches[0].chain.push(proc('UpdateAttribute', 'Ramo JSON'));
+  const branch = route.branches[0].uid;
+  // Regola tolta in Life: il ramo resta (ha dei nodi) ma senza relationship.
+  setRelTarget(route, 'json', { kind: 'rule' });
+  route.extraRels = [];
+  assert.deepEqual(route.branches.map((b) => b.rels), [[]]);
+  // Rimessa: va nel ramo rimasto senza relationship, non in uno nuovo.
+  route.extraRels.push('json');
+  setRelTarget(route, 'json', newRelBranch(route));
+  assert.equal(route.branches.length, 1);
+  assert.deepEqual(route.branches[0].rels, ['json']);
+  // Dall'etichetta del ramo: anche unmatched va lì, poi torna alla catena principale con la regola globale.
+  route.mainRels = ['unmatched'];
+  toggleBranchRel(route, branch, 'unmatched', true);
+  assert.deepEqual(route.branches[0].rels, ['json', 'unmatched']);
+  assert.deepEqual(route.mainRels, []);
+  toggleBranchRel(route, branch, 'unmatched', false);
+  assert.deepEqual(route.branches[0].rels, ['json']);
+  d.chain = [proc('GenerateFlowFile'), route];
+  assert.deepEqual(conns(compile(d, catalog), 'Smista', 'Ramo JSON')[0].rels, ['json']);
 });
 
 test('ramo vuoto: funnel creato al posto del +', () => {

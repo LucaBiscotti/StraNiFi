@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { evalJsonPath, isActive, jsonPathNeedsJson, jsonPaths, joltKeys, mergeFresh, propView, valueFromEL, valueToEL, type ValueSpec } from '../src/model/life.ts';
 import { newProcessorNode } from '../src/model/structure.ts';
 import type { PropDesc } from '../src/nifi/catalog.ts';
+import { EL_CATEGORIES, searchEl } from '../src/model/el-functions.ts';
 
 const d = (name: string, extra: Partial<PropDesc> = {}): PropDesc => ({ name, displayName: name, required: false, sensitive: false, ...extra });
 
@@ -20,6 +21,15 @@ test('property: gruppi', () => {
   assert.deepEqual(v.optional.map((x) => x.name), ['Method', 'Timeout']);
   assert.deepEqual(v.services.map((x) => x.name), ['SSL']);
   assert.deepEqual(v.dynamic, [['X-Header', 'v']]);
+});
+
+test('property: Custom Text di GenerateFlowFile sta tra le principali', () => {
+  const descs = [d('File Size', { required: true, defaultValue: '0B' }), d('generate-ff-custom-text', { displayName: 'Custom Text' }), d('Batch Size', { required: true, defaultValue: '1' })];
+  const gen = newProcessorNode({ type: 'org.apache.nifi.processors.standard.GenerateFlowFile' }, [], 'g');
+  assert.deepEqual(propView(descs, gen).required.map((x) => x.name), ['generate-ff-custom-text']);
+  // Per gli altri processor resta facoltativa.
+  const other = newProcessorNode({ type: 'org.apache.nifi.processors.standard.Other' }, [], 'o');
+  assert.deepEqual(propView(descs, other).required.map((x) => x.name), []);
 });
 
 test('property: aggiornamento da NiFi senza perdere le modifiche', () => {
@@ -96,4 +106,16 @@ test('JsonPath: liste e oggetti hanno bisogno di Return Type json', () => {
   assert.equal(jsonPathNeedsJson(s, '$.roles[0]'), false);
   assert.equal(jsonPathNeedsJson(s, '$.user.firstName'), false);
   assert.equal(jsonPathNeedsJson(s, '$.id'), false);
+});
+
+test('funzioni EL: catalogo e ricerca nelle due lingue', () => {
+  const names = EL_CATEGORIES.flatMap((c) => c.fns.map((f) => f.name));
+  assert.equal(new Set(names).size, names.length, 'nessun doppione');
+  for (const c of EL_CATEGORIES) for (const f of c.fns) assert.ok(f.it && f.en && f.insert, f.name);
+  const hit = (q: string, lang: 'it' | 'en') => searchEl(q, lang).flatMap((c) => c.fns.map((f) => f.name));
+  assert.ok(hit('maiuscol', 'it').includes('toUpper'));
+  assert.ok(hit('upper case', 'en').includes('toUpper'));
+  assert.ok(hit('format', 'it').includes('format'));
+  assert.deepEqual(hit('zzzz', 'it'), []);
+  assert.equal(searchEl('', 'it').length, EL_CATEGORIES.length);
 });

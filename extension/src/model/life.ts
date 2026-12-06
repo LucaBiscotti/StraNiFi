@@ -28,14 +28,22 @@ export interface PropView {
   dynamic: [string, string][];
 }
 
-export function propView(descriptors: PropDesc[], node: Pick<ProcessorNode, 'properties'>): PropView {
+/** Property facoltative che stanno comunque tra le principali, perché sono quelle che si usano sempre. */
+const MAIN_PROPS: Record<string, string[]> = {
+  GenerateFlowFile: ['generate-ff-custom-text', 'Custom Text'],
+};
+
+export const mainProps = (type: string | undefined) => (type ? (MAIN_PROPS[type.slice(type.lastIndexOf('.') + 1)] ?? []) : []);
+
+export function propView(descriptors: PropDesc[], node: Pick<ProcessorNode, 'properties'> & { ref?: { type: string } }): PropView {
   const known = new Set(descriptors.map((d) => d.name));
+  const main = new Set(mainProps(node.ref?.type));
   const view: PropView = { required: [], optional: [], services: [], dynamic: [] };
   for (const d of descriptors) {
     // Le property che non contano (dipendono da altre) si nascondono, a meno che abbiano già un valore.
     if (!isActive(d, node.properties, descriptors) && node.properties[d.name] === undefined) continue;
     if (d.typeProvidedByValue) view.services.push(d);
-    else if (d.required && d.defaultValue === undefined) view.required.push(d);
+    else if ((d.required && d.defaultValue === undefined) || main.has(d.name) || main.has(d.displayName)) view.required.push(d);
     else view.optional.push(d);
   }
   for (const [k, v] of Object.entries(node.properties)) if (!known.has(k)) view.dynamic.push([k, v]);

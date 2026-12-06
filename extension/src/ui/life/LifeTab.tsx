@@ -1,6 +1,6 @@
 // Life: un processor alla volta (PREV / NEXT), con property, scheduling ed editor dedicati.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { UiAdapter } from '../../adapters/adapter.ts';
 import type { Plan } from '../../model/compile.ts';
 import { mergeFresh, specialEditor, type SpecialEditor } from '../../model/life.ts';
@@ -13,6 +13,7 @@ import { shortType } from '../../nifi/types.ts';
 import { SyncBar } from '../SyncBar.tsx';
 import { JoltEditor, JsonPathEditor, RegexEditor, RouteEditor, UpdateEditor, XPathEditor } from './editors.tsx';
 import { PropertyForm, type EditNode } from './fields.tsx';
+import { ElHelp, textFieldOf, type TextField } from './ElHelp.tsx';
 import { MiniMap } from './MiniMap.tsx';
 import { SchedulingForm } from './SchedulingForm.tsx';
 
@@ -55,8 +56,15 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
   const node: ProcessorNode | undefined = procs[idx];
   const def = node ? catalog.processor(node.ref) : undefined;
   const special = node ? specialEditor(node.ref.type) : undefined;
+  // Il riquadro delle funzioni EL serve dove almeno una property accetta l'Expression Language.
+  const usesEL =
+    special === 'route' ||
+    special === 'update' ||
+    !!def?.propertyDescriptors.some((d) => d.expressionLanguageScope && d.expressionLanguageScope !== 'NONE');
   const [tab, setTab] = useState<Tab>(special ? 'special' : 'props');
   const [remote, setRemote] = useState<Remote | null>(null);
+  // Ultimo campo di testo usato: lì il riquadro dell'Expression Language inserisce le funzioni.
+  const lastField = useRef<TextField | undefined>(undefined);
 
   // Al cambio di processor: scheda di partenza e, se esiste su NiFi, stato attuale (property, errori di validazione).
   useEffect(() => {
@@ -157,7 +165,14 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
               Scheduling
             </button>
           </div>
-          <div class="life-content" key={node.uid}>
+          <div
+            class="life-content"
+            key={node.uid}
+            onFocusCapture={(e) => {
+              const f = textFieldOf(e);
+              if (f) lastField.current = f;
+            }}
+          >
             {r && r.errors.length > 0 && (
               <div class="validation">
                 <b>NiFi segnala (stato attuale, prima delle tue modifiche):</b>
@@ -188,6 +203,7 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
             ) : (
               <PropertyForm node={node} def={def} edit={edit} dynamicElsewhere={special && def && special !== 'jolt' ? SPECIAL_LABEL[special] : undefined} />
             )}
+            {tab !== 'sched' && usesEL && <ElHelp field={() => lastField.current} />}
           </div>
         </div>
         <div class="life-side">

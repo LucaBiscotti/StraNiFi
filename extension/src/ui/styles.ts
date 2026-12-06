@@ -118,6 +118,16 @@ export const css = `
   font-size: 11px; background: #e3ecef; color: var(--teal); padding: 2px 8px; border-radius: 10px; margin-bottom: 6px;
   white-space: nowrap;
 }
+.branch-head-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
+.branch-head.pick { cursor: pointer; }
+.branch-head.pick:hover { box-shadow: 0 0 0 1px var(--teal); }
+.branch-head.none { background: #fdecea; color: var(--danger); }
+.rel-menu {
+  position: absolute; top: calc(100% - 2px); z-index: 5; background: #fff; border: 1px solid var(--line); border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.15); padding: 8px 10px; min-width: 200px; font-size: 12px; white-space: nowrap; text-align: left;
+}
+.rel-menu .muted { margin-bottom: 6px; }
+.rel-menu label.check { margin-bottom: 4px; }
 .empty {
   max-width: 420px; text-align: center; color: var(--muted); margin: 40px auto 18px; font-size: 14px;
 }
@@ -274,7 +284,14 @@ code { background: #eef2f4; padding: 0 4px; border-radius: 2px; font-size: 12px;
 .validation ul { margin: 4px 0 0; padding-left: 18px; }
 .prop { margin-bottom: 12px; }
 .prop-name { font-size: 12px; font-weight: 500; margin-bottom: 3px; }
-.prop.touched .prop-name::after { content: " · modificata"; color: #b07d00; font-weight: 400; }
+.prop-name .mod { color: #b07d00; font-weight: 400; }
+.el-help { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 4px; }
+.el-help .el-note { margin: 6px 0; }
+.el-cat { margin-top: 8px; }
+.el-cat-head { cursor: pointer; user-select: none; font-weight: 500; color: var(--teal); padding: 3px 0; }
+.el-fn { display: flex; gap: 6px; align-items: flex-start; padding: 6px 0 6px 14px; border-bottom: 1px solid #eef1f3; }
+.el-fn code { font-size: 12px; }
+.el-fn .el-ex { display: block; color: var(--slate); margin-top: 2px; word-break: break-all; }
 .prop-name .req { color: var(--danger); margin-left: 2px; }
 .prop-name .el { font-size: 9px; border: 1px solid var(--slate); color: var(--slate); border-radius: 2px; padding: 0 3px; margin-left: 6px; vertical-align: 1px; }
 .prop-help { font-size: 11px; color: var(--muted); margin-top: 2px; }

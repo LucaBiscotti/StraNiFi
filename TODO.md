@@ -74,6 +74,16 @@
   - [x] Lingua inglese (dizionario italiano → inglese applicato a tutta la UI, anche a conferme e avvisi)
   - [x] Impostazioni (⚙): lingua, chiusura automatica dopo una creazione, processor recenti in Highway, tempo massimo dei test
 
+- [x] **Terza tornata (aggiustamenti)**
+  - [x] Pulsanti nella barra con il tooltip di NiFi (solo il nome, niente `title` del browser); sulla 2.x segue il tema
+  - [x] Highway si chiama "Autostrade" nell'interfaccia italiana ("Highway" in inglese)
+  - [x] Inglese: controllo completo dei sorgenti (parole singole, frasi composte, titoli), testi mancanti tradotti
+  - [x] RouteOnAttribute: cambiare confronto (con e senza valore) e aggiungere condizioni dopo una regola completa
+  - [x] UpdateAttribute: "espressione" sceglibile da ogni modalità
+  - [x] Structure: relationship di un ramo scelte cliccando sulla sua etichetta; una regola rimessa torna nel ramo rimasto senza relationship
+  - [x] Life: funzioni dell'Expression Language consultabili, cercabili e da inserire nel campo con un clic
+  - [x] Life: Custom Text di GenerateFlowFile tra le property principali
+
 ## Da fare più avanti
 
 - [ ] **nifAI**: integrazione con l'AI, pensata prima di tutto per il copia e incolla (anche con chat gratuite, senza abbonamento)

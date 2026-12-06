@@ -8,6 +8,7 @@ import {
   defaultDraft,
   findChain,
   findNode,
+  toggleBranchRel,
   newGroupNode,
   newId,
   newProcessorNode,
@@ -226,6 +227,11 @@ Cambiano solo le posizioni.`)) return;
     selected,
     onSelect,
     onInsert: (chainId: string, index: number) => setPicker({ for: 'insert', chainId, index }),
+    onBranchRel: (ownerUid: string, branchUid: string, rel: string, on: boolean) =>
+      update((d) => {
+        const n = findNode(d, ownerUid)?.node;
+        if (n?.kind === 'processor') toggleBranchRel(n, branchUid, rel, on);
+      }),
     onAddLane: (scopeUid: string) => {
       const uid = newId();
       update((d) => {

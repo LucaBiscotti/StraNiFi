@@ -8,7 +8,7 @@ import { onLang, setLang, tr, trLines } from './i18n/i18n.ts';
 import { translateTree } from './i18n/dom.ts';
 import { detectNiFi, type Detection } from './nifi/detect.ts';
 import { App, type DialogKind } from './ui/App.tsx';
-import { HIGHWAY_SVG, makeToolbarButton, X_SVG } from './ui/icons.tsx';
+import { attachTooltip, HIGHWAY_SVG, makeToolbarButton, X_SVG } from './ui/icons.tsx';
 import { css } from './ui/styles.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -58,13 +58,16 @@ async function main() {
   let open: (k: DialogKind) => void = () => {};
   render(<App api={api} adapter={adapter} info={info} bindOpen={(fn) => (open = fn)} />, mount);
 
+  // Come i pulsanti di NiFi: niente title del browser, un tooltip con il solo nome.
   const buttons: [HTMLButtonElement, string][] = [
-    [makeToolbarButton('', X_SVG, () => open('x')), 'Processor X — costruisci un flusso'],
-    [makeToolbarButton('', HIGHWAY_SVG, () => open('highway')), 'Highway — prova un flusso'],
+    [makeToolbarButton('x', X_SVG, () => open('x')), 'Processor X'],
+    [makeToolbarButton('highway', HIGHWAY_SVG, () => open('highway')), 'Autostrade'],
   ];
-  const titles = () => buttons.forEach(([b, t]) => (b.title = tr(t)));
-  titles();
-  onLang(titles);
+  const tipStyle = info.major >= 2 ? 'v2' : 'v1';
+  for (const [b, t] of buttons) attachTooltip(b, () => tr(t), tipStyle);
+  const labels = () => buttons.forEach(([b, t]) => b.setAttribute('aria-label', tr(t)));
+  labels();
+  onLang(labels);
   adapter.mountButtons(buttons.map(([b]) => b));
 }
 

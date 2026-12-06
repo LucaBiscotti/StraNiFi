@@ -11,6 +11,7 @@ import {
   linkName,
   relsOf,
   resolveRel,
+  type Branch,
   type FlowNode,
   type Lane,
   type ProcessorNode,
@@ -25,6 +26,8 @@ export interface ChainCtx {
   onSelect: (uid: string, multi: boolean) => void;
   onInsert: (chainId: string, index: number) => void;
   onAddLane: (scopeUid: string) => void;
+  /** Aggiunge (on) o toglie una relationship da un ramo di un processor. */
+  onBranchRel: (ownerUid: string, branchUid: string, rel: string, on: boolean) => void;
 }
 
 export function actionShort(a: RelAction, draft: StructureDraft): string {
@@ -44,6 +47,59 @@ export function actionShort(a: RelAction, draft: StructureDraft): string {
     case 'sink':
       return '⇢ ' + (draft.sinks.find((s) => s.id === a.sinkId)?.name ?? '?');
   }
+}
+
+/** Dove va adesso una relationship (per il menu sull'etichetta di un ramo). */
+function relWhere(node: ProcessorNode, rel: string, ctx: ChainCtx): string {
+  const r = resolveRel(ctx.draft, node, rel);
+  if (r.kind === 'main') return '↓ principale';
+  if (r.kind === 'branch') return '↳ altro ramo';
+  return actionShort(r.action, ctx.draft);
+}
+
+/** Etichetta di un ramo: un clic apre la scelta delle relationship che ci vanno. */
+function BranchHead({ node, b, ctx }: { node: FlowNode; b: Branch; ctx: ChainCtx }) {
+  const [open, setOpen] = useState(false);
+  const rels = node.kind === 'processor' ? relsOf(node, ctx.catalog) : [];
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [open]);
+  const label = node.kind === 'funnel' ? 'copia' : `${b.rels.join(', ') || '(nessuna relationship)'}${b.copy ? ' (copia)' : ''}`;
+  return (
+    <div class="branch-head-wrap">
+      <div
+        class={'branch-head' + (b.copy ? ' copy' : '') + (rels.length ? ' pick' : '') + (!b.rels.length && node.kind === 'processor' ? ' none' : '')}
+        data-branch-of={node.uid}
+        title={rels.length ? 'Clicca per scegliere le relationship di questo ramo' : b.copy ? 'Uscita in più: riceve una copia dei flowfile' : ''}
+        onClick={(e) => {
+          if (!rels.length) return;
+          e.stopPropagation();
+          setOpen(!open);
+        }}
+      >
+        {b.copy ? '⇉ ' : '↳ '}
+        {label}
+      </div>
+      {open && node.kind === 'processor' && (
+        <div class="rel-menu" onClick={(e) => e.stopPropagation()}>
+          <div class="muted">{b.copy ? 'Relationship copiate in questo ramo:' : 'Relationship che vanno in questo ramo:'}</div>
+          {rels.map((rel) => {
+            const here = b.rels.includes(rel);
+            return (
+              <label class="check" key={rel}>
+                <input type="checkbox" checked={here} onChange={() => ctx.onBranchRel(node.uid, b.uid, rel, !here)} />
+                <span data-no-tr>{rel}</span>
+                {!here && !b.copy && <span class="muted">(ora: {relWhere(node, rel, ctx)})</span>}
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Note sulle relationship non principali, raggruppate per destinazione: "failure, no retry ⇢ Errori". */
@@ -189,10 +245,7 @@ export function ChainView({ chainId, chain, ctx }: { chainId: string; chain: Flo
               <div class="c2 branches">
                 {branches.map((b) => (
                   <div class="branch" key={b.uid}>
-                    <div class={'branch-head' + (b.copy ? ' copy' : '')} data-branch-of={node.uid} title={b.copy ? 'Uscita in più: riceve una copia dei flowfile' : ''}>
-                      {b.copy ? '⇉ ' : '↳ '}
-                      {node.kind === 'funnel' ? 'copia' : `${b.rels.join(', ') || '(nessuna relationship)'}${b.copy ? ' (copia)' : ''}`}
-                    </div>
+                    <BranchHead node={node} b={b} ctx={ctx} />
                     <ChainView chainId={b.uid} chain={b.chain} ctx={ctx} />
                   </div>
                 ))}

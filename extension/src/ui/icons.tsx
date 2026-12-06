@@ -14,10 +14,48 @@ export const Icon = ({ svg }: { svg: string }) => (
   <span style={{ display: 'inline-flex', width: '24px', height: '24px' }} dangerouslySetInnerHTML={{ __html: svg }} />
 );
 
-export function makeToolbarButton(title: string, svg: string, onClick: () => void): HTMLButtonElement {
+export type TipStyle = 'v1' | 'v2';
+
+/**
+ * Tooltip come quelli della barra di NiFi: un riquadro sotto al pulsante, centrato.
+ * Sulla 1.x è il qtip scuro di NiFi (stile copiato); sulla 2.x si usa la classe "tooltip" di NiFi, che segue il tema.
+ */
+export function attachTooltip(b: HTMLElement, label: () => string, style: TipStyle) {
+  let tip: HTMLDivElement | undefined;
+  const hide = () => {
+    tip?.remove();
+    tip = undefined;
+  };
+  b.addEventListener('mouseenter', () => {
+    hide();
+    tip = document.createElement('div');
+    tip.className = style === 'v2' ? 'tooltip stranifi-tip' : 'stranifi-tip';
+    tip.textContent = label();
+    Object.assign(tip.style, { position: 'fixed', left: '0', top: '0', zIndex: '2147483000', pointerEvents: 'none', whiteSpace: 'nowrap', visibility: 'hidden' });
+    if (style === 'v1')
+      Object.assign(tip.style, {
+        background: 'rgba(0,0,0,.8)',
+        color: '#fff',
+        font: '500 13px/12px Roboto, sans-serif',
+        padding: '5px 9px',
+        borderRadius: '2px',
+        boxShadow: 'rgba(0,0,0,.25) 0 2px 5px',
+      });
+    document.body.appendChild(tip);
+    const r = b.getBoundingClientRect();
+    const w = tip.offsetWidth;
+    tip.style.left = `${Math.max(4, Math.min(window.innerWidth - w - 4, r.left + r.width / 2 - w / 2))}px`;
+    tip.style.top = `${r.bottom + (style === 'v1' ? 11 : 8)}px`;
+    tip.style.visibility = '';
+  });
+  b.addEventListener('mouseleave', hide);
+  b.addEventListener('click', hide);
+}
+
+export function makeToolbarButton(id: string, svg: string, onClick: () => void): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
-  b.title = title;
+  b.dataset.stranifi = id;
   b.className = 'stranifi-btn';
   Object.assign(b.style, {
     width: '56px',

@@ -5,7 +5,7 @@ NiFi e aggiunge due strumenti alla barra dei componenti:
 
 - **Processor X**: costruisce e modifica i flussi in tre fasi (Structure, Life, Boring stuff), poi li crea o li
   aggiorna su NiFi mostrando prima l'elenco delle operazioni.
-- **Highway**: prova un processor o un tratto di flusso con flowfile di esempio, su una copia temporanea, e confronta
+- **Autostrade** (Highway in inglese): prova un processor o un tratto di flusso con flowfile di esempio, su una copia temporanea, e confronta
   il risultato con l'output atteso.
 
 L'estensione non ha un server: parla solo con il NiFi della pagina in cui è aperta, con la sessione dell'utente.
@@ -18,7 +18,7 @@ L'estensione non ha un server: parla solo con il NiFi della pagina in cui è ape
 
 | Documento | Per chi | Contenuto |
 | --- | --- | --- |
-| [Guida d'uso](guida-utente.md) | chi costruisce flussi | cosa fanno Processor X e Highway, passo per passo |
+| [Guida d'uso](guida-utente.md) | chi costruisce flussi | cosa fanno Processor X e Autostrade, passo per passo |
 | [Architettura](architettura.md) | chi sviluppa | moduli, flusso dei dati, modello della bozza, sincronizzazione, motore di Highway |
 | [Sviluppo e build](sviluppo.md) | chi sviluppa | ambiente, build, struttura del codice, convenzioni, come aggiungere funzioni, rilascio |
 | [Sicurezza](sicurezza.md) | chi sviluppa, chi approva l'installazione | permessi, autenticazione, dati salvati, protezioni sui flussi, rischi noti |

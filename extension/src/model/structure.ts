@@ -655,6 +655,24 @@ export function setRelTarget(
   } else if (target.kind === 'action') node.overrides[rel] = target.action;
 }
 
+/** Un ramo rimasto senza relationship ma con dei nodi (es. dopo aver tolto la regola che lo apriva). */
+export const orphanBranch = (node: ProcessorNode): Branch | undefined => node.branches.find((b) => !b.copy && !b.rels.length && b.chain.length);
+
+/** Una relationship nuova va nel ramo rimasto senza relationship, se c'è; altrimenti apre un ramo nuovo. */
+export const newRelBranch = (node: ProcessorNode) => ({ kind: 'branch' as const, branchUid: orphanBranch(node)?.uid ?? ('new' as const) });
+
+/** Aggiunge o toglie una relationship da un ramo (dal menu sull'etichetta del ramo, in Structure). */
+export function toggleBranchRel(node: ProcessorNode, branchUid: Uid, rel: string, on: boolean) {
+  const b = node.branches.find((x) => x.uid === branchUid);
+  if (!b) return;
+  if (b.copy) {
+    // Le uscite in più ricevono una copia: la relationship resta anche dov'era.
+    b.rels = on ? [...new Set([...b.rels, rel])] : b.rels.filter((r) => r !== rel);
+    return;
+  }
+  setRelTarget(node, rel, on ? { kind: 'branch', branchUid } : { kind: 'rule' });
+}
+
 /** Segna property come modificate (verranno scritte alla prossima sincronizzazione). */
 export function touchProps(node: PropsHolder, ...keys: string[]) {
   const set = new Set(node.touched ?? []);

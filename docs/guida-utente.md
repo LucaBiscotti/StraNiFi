@@ -3,18 +3,19 @@
 Questa guida è per chi costruisce flussi su NiFi con StraNiFi già installato (installazione: [README](../README.md)).
 Le parole tra virgolette o in **grassetto** sono quelle che si vedono sui pulsanti.
 
-Dopo il login a NiFi, nella barra dei componenti compaiono due pulsanti: **X** (Processor X) e **Highway**, sia sulla
-1.x sia sulla 2.x. **Esc** chiude la finestra aperta.
+Dopo il login a NiFi, nella barra dei componenti compaiono due pulsanti: **X** (Processor X) e **Autostrade**
+(**Highway** con l'interfaccia in inglese), sia sulla 1.x sia sulla 2.x. Passandoci sopra con il mouse compare il nome,
+come per i pulsanti di NiFi. **Esc** chiude la finestra aperta.
 
-**Impostazioni.** Il pulsante **⚙** nell'intestazione di Processor X e di Highway apre le impostazioni, valide per
+**Impostazioni.** Il pulsante **⚙** nell'intestazione di Processor X e di Autostrade apre le impostazioni, valide per
 tutte le istanze di NiFi aperte in quel browser:
 
 | Impostazione | Effetto |
 | --- | --- |
 | **Lingua** | italiano o inglese; cambia subito, senza ricaricare |
 | **Chiudi Processor X dopo una creazione o un aggiornamento riusciti** | la finestra si chiude da sola e resta il canvas con il risultato |
-| **Highway: processor provati di recente in cima all'elenco** | quanti (0 = nessuno) |
-| **Highway: tempo massimo di un test nuovo** | in secondi; ogni test può poi cambiarlo |
+| **Autostrade: processor provati di recente in cima all'elenco** | quanti (0 = nessuno) |
+| **Autostrade: tempo massimo di un test nuovo** | in secondi; ogni test può poi cambiarlo |
 
 ## 1. Processor X
 
@@ -48,9 +49,15 @@ niente. Per un processor:
 - **⇉** accanto a una relationship: **uscita in più**. Una copia dei flowfile di quella relationship va anche in un
   nuovo ramo, oltre alla destinazione principale;
 - per i processor con relationship dinamiche (RouteOnAttribute, …): un nome nuovo e **Aggiungi**. Si apre un ramo
-  nuovo; la condizione si scrive poi in Life;
+  nuovo; la condizione si scrive poi in Life. Se c'è un ramo rimasto senza relationship (per esempio dopo aver tolto
+  la regola che lo apriva), la relationship nuova va lì invece di aprirne un altro;
 - **↑ Su** / **↓ Giù** per spostare il nodo, **Elimina** per toglierlo. Se esiste già su NiFi, viene eliminato
   quando applichi le modifiche.
+
+**Rami.** Un clic sull'etichetta di un ramo (`↳ json`, `↳ failure`…) apre l'elenco delle relationship del processor:
+quelle spuntate vanno in quel ramo. Per ognuna è indicato dove va adesso; togliendo la spunta torna alla regola
+globale. È il modo più rapido per ricollegare un ramo che è rimasto **senza relationship** (etichetta rossa). Sulle
+uscite in più (⇉) le relationship spuntate vengono copiate nel ramo e restano anche dov'erano.
 
 **Raggruppare.** Seleziona uno o più nodi (Shift o Ctrl + click), poi **Raggruppa in Process Group**. Porte di
 ingresso e uscita vengono create e collegate da sole. **Sciogli il gruppo** fa il contrario. Se i nodi esistono già su
@@ -170,18 +177,27 @@ con tre schede:
 
   | Processor | Scheda | Cosa offre |
   | --- | --- | --- |
-  | RouteOnAttribute | Regole di smistamento | condizioni costruite a menu (attributo, confronto, valore) al posto dell'Expression Language |
-  | UpdateAttribute | Attributi | per ogni attributo: testo fisso, copia di un altro attributo, data e ora, identificativo nuovo, oppure un'espressione |
+  | RouteOnAttribute | Regole di smistamento | condizioni costruite a menu (attributo, confronto, valore) al posto dell'Expression Language. Finché una condizione è incompleta (manca l'attributo o il valore) la regola tiene l'ultima espressione completa, mostrata sotto |
+  | UpdateAttribute | Attributi | per ogni attributo: testo fisso, copia di un altro attributo, data e ora, identificativo nuovo, oppure un'espressione (scelta a mano, resta tale anche se è semplice come `${filename}`) |
   | EvaluateJsonPath | Campi JSON | incolli un JSON di esempio e clicchi i campi che servono; anteprima del valore estratto; **Return Type** |
   | ExtractText | Estrazioni | espressioni regolari con anteprima su un testo di esempio (regex di JavaScript, quasi sempre uguali a quelle Java di NiFi) |
   | JoltTransformJSON | Trasformazione Jolt | la specifica e un JSON di input: il risultato si vede subito, accanto a un **Output atteso** facoltativo (✓ uguale / ✗ diverso). **Verifica con NiFi** fa la stessa prova con il Jolt vero di NiFi. Resta anche il playground esterno: il link copiato da lì ("Copy link"), incollato in StraNiFi, riporta indietro spec e input |
   | EvaluateXPath / EvaluateXQuery | Espressioni XML | una riga per valore: nome dell'attributo ed espressione (es. `/ordine/@id`) |
 
 - **Tutte le property**: tutte quelle del processor, raggruppate, con descrizioni. Si vedono solo quelle che contano
-  in base alle altre (dipendenze di NiFi).
+  in base alle altre (dipendenze di NiFi). In cima ci sono le obbligatorie (**Da compilare**); per alcuni processor
+  anche una facoltativa che si usa quasi sempre, e allora il titolo è **Principali** (GenerateFlowFile: **Custom
+  Text**).
 - **Scheduling**: quando gira e quanti task in parallelo. Si può scrivere in italiano ("ogni 5 minuti", "alle 8:30
   nei giorni feriali", "lunedì e mercoledì alle 9") e premere **Usa**, oppure scegliere tra **Continuo**, **Ogni…**,
   **A orari fissi** e **CRON**. StraNiFi lo traduce nella strategia e nel periodo di NiFi.
+
+**Funzioni dell'Expression Language.** Per i processor che accettano l'Expression Language, sotto le property c'è un
+riquadro richiudibile con tutte le funzioni di NiFi, divise per categoria (condizioni, testo, ricerca, numeri, date,
+codifica, senza soggetto, più attributi) e con una casella di ricerca, nella lingua dell'interfaccia (es. "maiuscolo",
+"data", "json"). Ogni voce ha una descrizione breve e un esempio: clicca nel campo in cui stai scrivendo, poi
+**Inserisci**, e l'esempio entra dove c'era il cursore (o al posto del testo selezionato); **Copia** lo mette negli
+appunti.
 
 Gli esempi incollati negli editor (JSON, testo) restano solo in StraNiFi, salvati con la bozza: non vengono mandati a
 NiFi. Meglio non incollarci dati reali riservati.
@@ -220,22 +236,22 @@ Le cose noiose ma necessarie, in cinque schede:
   registry client e regole di analisi). Qui le modifiche vanno **subito** su NiFi, senza bozza né anteprima: crea,
   configura (**Salva su NiFi**), **Attiva** / **Disattiva**, elimina. Servono i permessi di NiFi sul controller.
 
-## 2. Highway
+## 2. Autostrade (Highway)
 
-Highway prova un processor, o un tratto di flusso, del **process group aperto** con flowfile di esempio, e mostra
+Autostrade prova un processor, o un tratto di flusso, del **process group aperto** con flowfile di esempio, e mostra
 cosa esce.
 
-**Come funziona.** Il flusso vero non viene toccato. Highway copia i componenti da provare in un process group
+**Come funziona.** Il flusso vero non viene toccato. Autostrade copia i componenti da provare in un process group
 temporaneo (`StraNiFi Highway …`) dentro quello aperto, così vedono gli stessi controller service e parametri. Lì
 manda i flowfile di esempio, cattura quello che esce da ogni uscita, e alla fine cancella il gruppo temporaneo.
 
 > **I processor girano davvero.** Quelli che scrivono su sistemi esterni (Put\*, Publish\*, InvokeHTTP, …) scrivono
-> anche durante il test. Highway li segnala in basso e chiede **Ho capito** prima di partire. Anche quelli che leggono
+> anche durante il test. Autostrade li segnala in basso e chiede **Ho capito** prima di partire. Anche quelli che leggono
 > o consumano dati veri (file, topic, tabelle) vengono segnalati. Per provarli senza effetti, escludili dal tratto.
 
 ### 2.1 SINGLE: un processor
 
-1. Seleziona il processor sul canvas prima di aprire Highway, oppure sceglilo nell'elenco a sinistra (in cima ci sono
+1. Seleziona il processor sul canvas prima di aprire Autostrade, oppure sceglilo nell'elenco a sinistra (in cima ci sono
    gli ultimi provati).
 2. **Ingresso**: uno o più esempi, ciascuno con contenuto (JSON, CSV, testo; **{ }** lo indenta), attributi e numero
    di copie. **📂 File** carica il contenuto da un file, anche binario (immagini, PDF, archivi…): viaggia codificato e
@@ -309,7 +325,7 @@ modifica passa dall'anteprima.
 (`********`) e StraNiFi non la reinvia. Se invece scrivi tu un valore segreto nella bozza, viene salvato in chiaro
 nella bozza dentro il browser (vedi [sicurezza.md](sicurezza.md)): meglio usare un parametro sensibile di NiFi.
 
-**Funziona con NiFi 2.x?** Sì. Creazione, modifica, Highway e integrazione con la pagina (pulsanti nella barra,
+**Funziona con NiFi 2.x?** Sì. Creazione, modifica, Autostrade e integrazione con la pagina (pulsanti nella barra,
 selezione sul canvas, aggiornamento e centratura) sono provati sulla 2.13.0, come sulla 1.28.1. Le differenze sono di
 NiFi: la 2.x non ha il variable registry.
 

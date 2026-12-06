@@ -26,11 +26,11 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             Chiudi Processor X dopo una creazione o un aggiornamento riusciti
           </label>
           <label class="field">
-            <span>Highway: processor provati di recente in cima all'elenco (0 = nessuno)</span>
+            <span>Autostrade: processor provati di recente in cima all'elenco (0 = nessuno)</span>
             <input type="number" min={0} max={50} value={s.recentCount} onInput={(e) => saveSettings({ recentCount: Number(val(e)) })} />
           </label>
           <label class="field">
-            <span>Highway: tempo massimo di un test nuovo (secondi)</span>
+            <span>Autostrade: tempo massimo di un test nuovo (secondi)</span>
             <input type="number" min={5} max={600} value={s.defaultTimeoutSec} onInput={(e) => saveSettings({ defaultTimeoutSec: Number(val(e)) })} />
           </label>
         </div>

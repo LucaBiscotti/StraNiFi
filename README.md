@@ -13,19 +13,19 @@ italiano o in inglese (⚙ → Lingua / Language).
 
 - **Processor X**: creazione guidata dei flussi in tre fasi
   - *Structure*: catena di processor allineata in automatico, placeholder `+`, gestione delle relationship (failure, retry, unmatched…), diramazioni e process group con porte gestite (anche più porte di ingresso e di uscita). I gestori degli errori possono avere più tappe (es. UpdateAttribute → PutDatabaseRecord), ognuna con un componente per tutti, uno per processor o uno per gruppo di processor.
-  - *Life*: properties e scheduling di ogni processor, con editor semplificati (RouteOnAttribute senza EL, UpdateAttribute, EvaluateJsonPath, ExtractText, JoltTransformJSON con prova della spec dentro StraNiFi).
+  - *Life*: properties e scheduling di ogni processor, con editor semplificati (RouteOnAttribute senza EL, UpdateAttribute, EvaluateJsonPath, ExtractText, JoltTransformJSON con prova della spec dentro StraNiFi) e le funzioni dell'Expression Language consultabili e cercabili, da inserire nel campo con un clic.
   - *Boring stuff*: controller service (del flusso, dei gruppi superiori e del controller), parametri, variabili (NiFi 1.x), schemi Avro da payload di esempio, strategie delle code.
-- **Highway**: test di un singolo processor con input simulato, oppure di un tratto di flusso (inizio, fine, esclusioni, numero di flowfile), con output atteso preimpostato e suite di test da rilanciare insieme.
+- **Autostrade** (Highway in inglese): test di un singolo processor con input simulato, oppure di un tratto di flusso (inizio, fine, esclusioni, numero di flowfile), con output atteso preimpostato e suite di test da rilanciare insieme.
 
 Processor X modifica anche i flussi che esistono già: seleziona sul canvas un process group (o alcuni componenti, o
 niente per il gruppo aperto) e premi **Importa dal canvas**. Da lì cambi struttura e property, e **Applica modifiche**
 mostra l'elenco delle operazioni prima di eseguirle. Tocca solo quello che è nella bozza; i componenti spostati in un
 altro process group non vengono ricreati.
 
-Highway lavora sul process group aperto e non tocca il flusso vero. Copia i componenti da provare in un process group
+Autostrade lavora sul process group aperto e non tocca il flusso vero. Copia i componenti da provare in un process group
 temporaneo, dentro quello originale (così vedono gli stessi controller service e parametri). Lì manda i flowfile di
 esempio e cattura quello che esce. Alla fine il gruppo temporaneo viene cancellato. I processor però girano davvero:
-quelli che scrivono su sistemi esterni (Put*, Publish*, InvokeHTTP…) lo fanno anche durante il test, e Highway chiede
+quelli che scrivono su sistemi esterni (Put*, Publish*, InvokeHTTP…) lo fanno anche durante il test, e Autostrade chiede
 conferma prima di partire.
 
 Documentazione completa (guida d'uso, architettura, sviluppo, sicurezza, test): [docs/](docs/README.md).
@@ -52,7 +52,7 @@ npm run package             # facoltativo: zip pronti in extension/release/
    Un'estensione temporanea resta caricata fino alla chiusura di Firefox.
 
 Poi apri NiFi (qualsiasi indirizzo che finisca in `/nifi/`) e fai login: nella barra dei componenti compaiono
-**X** (Processor X) e **Highway**. L'estensione riconosce da sola la versione di NiFi; 1.x e 2.x sono supportate entrambe.
+**X** (Processor X) e **Autostrade** (Highway con l'interfaccia in inglese). L'estensione riconosce da sola la versione di NiFi; 1.x e 2.x sono supportate entrambe.
 
 Dopo una modifica al codice: `npm run build` e il tasto ↻ sulla scheda dell'estensione, poi ricarica la pagina di NiFi.
 Durante lo sviluppo `npm run watch` ricompila a ogni salvataggio.
@@ -70,6 +70,7 @@ npm run test:e2e -- 9443       # Chrome + estensione su NiFi 1.x; screenshot in 
 npm run test:e2e2 -- 8443      # Chrome + estensione su NiFi 2.x
 npm run test:firefox -- 8443   # Firefox + estensione (9443 o 8443)
 npm run test:i18n -- 9443      # interfaccia in inglese: segnala i testi rimasti in italiano
+npm run test:editors -- 9443   # editor di Life (RouteOnAttribute, UpdateAttribute, funzioni EL) e rami di Structure
 ```
 
 Dettagli in [docs/test.md](docs/test.md).

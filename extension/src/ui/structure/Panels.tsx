@@ -25,6 +25,7 @@ import {
   removeNode,
   resolveRel,
   ruleUsers,
+  newRelBranch,
   setRelTarget,
   touchProps,
   ungroup,
@@ -186,7 +187,7 @@ function ProcessorPanel({ node, onOpenLife, ...c }: Common & { node: ProcessorNo
         n.properties[name] = DYNAMIC_REL_PLACEHOLDER;
         touchProps(n, name);
       }
-      setRelTarget(n, name, { kind: 'branch', branchUid: 'new' });
+      setRelTarget(n, name, newRelBranch(n));
     });
     setNewRel('');
   };
