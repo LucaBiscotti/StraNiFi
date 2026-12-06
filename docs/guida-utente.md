@@ -16,6 +16,7 @@ tutte le istanze di NiFi aperte in quel browser:
 | **Chiudi Processor X dopo una creazione o un aggiornamento riusciti** | la finestra si chiude da sola e resta il canvas con il risultato |
 | **Autostrade: processor provati di recente in cima all'elenco** | quanti (0 = nessuno) |
 | **Autostrade: tempo massimo di un test nuovo** | in secondi; ogni test può poi cambiarlo |
+| **nifAI: modello AI collegato** | facoltativo: indirizzo, modello e (solo se serve) chiave di un modello AI locale o aziendale, vedi [§1.8](#18-nifai-farsi-aiutare-da-unai) |
 
 ## 1. Processor X
 
@@ -247,8 +248,14 @@ Le cose noiose ma necessarie, in cinque schede:
 ### 1.8 nifAI: farsi aiutare da un'AI
 
 nifAI prepara il flusso per un assistente AI qualsiasi (ChatGPT, Claude, Gemini, un modello locale…) e rimette la sua
-risposta nella bozza. StraNiFi **non manda niente da solo** a servizi esterni: copi, incolli nella chat che preferisci,
-e incolli la risposta in StraNiFi.
+risposta nella bozza. Non serve nessun abbonamento in più: si usa l'AI che si ha già. Ci sono tre modi per far
+arrivare la richiesta all'AI (vedi [più sotto](#senza-copia-e-incolla)):
+
+- **copia e incolla**, con qualsiasi chat (anche quella approvata dalla tua azienda);
+- **Apri in Claude** / **Apri in ChatGPT**, che aprono la chat con la richiesta già scritta, con il tuo account;
+- un **modello collegato** nelle impostazioni (Ollama, LM Studio o un servizio interno), che risponde da solo.
+
+Senza un modello collegato StraNiFi **non manda niente da solo** a servizi esterni.
 
 **1. Copia per l'AI.** Il flusso viene scritto in un formato compatto (`stranifi-ai/1`): niente UUID, posizioni o
 valori predefiniti, i processor con id brevi (`p1`, `p2`, …) e i nomi brevi dei tipi. Sul flusso "StraNiFi demo" è
@@ -283,6 +290,38 @@ incollare indietro (per applicare un suggerimento, si chiede una **Modifica**).
 
 Gli id brevi valgono per la bozza da cui sono stati copiati: una risposta preparata su un'altra bozza viene trattata
 come un flusso nuovo (i processor vengono aggiunti, non sostituiti), e StraNiFi lo segnala tra gli avvisi.
+
+#### Senza copia e incolla
+
+Accanto ai pulsanti di copia (nella scheda nifAI, in Life e in Autostrade) ci sono:
+
+- **Apri in Claude ↗** e **Apri in ChatGPT ↗**: copiano la richiesta negli appunti e aprono una chat nuova in una
+  scheda del browser, con il tuo account e il tuo abbonamento. Se la richiesta non è troppo lunga è già scritta nella
+  chat, da controllare e inviare; altrimenti si incolla con **Ctrl+V**. La risposta si incolla poi in StraNiFi come
+  sempre.
+- **Invia a *modello***: c'è solo se nelle impostazioni (⚙) è collegato un modello. La richiesta parte da sola, si
+  vede l'attesa (con **Interrompi**) e la risposta compare nella casella, già controllata: resta da premere **Carica
+  nella bozza** (o **Applica al processor** in Life). In Autostrade la spiegazione compare sotto il pulsante.
+
+**Collegare un modello.** Nelle impostazioni (⚙ → **nifAI: modello AI collegato**) si scrivono l'**indirizzo** e il
+**modello**; **Prova la connessione** controlla che il servizio risponda, elenca i modelli disponibili e, se il campo
+è vuoto, sceglie il primo. La **chiave** serve solo per un servizio aziendale che la chiede. Va bene qualsiasi servizio
+compatibile con l'API di OpenAI (`/v1/chat/completions`):
+
+| Servizio | Indirizzo | Cosa configurare |
+| --- | --- | --- |
+| **Ollama** sul proprio PC | `http://localhost:11434` | la variabile d'ambiente `OLLAMA_ORIGINS` con l'indirizzo di NiFi (es. `https://nifi.azienda.it:8443`, più indirizzi separati da virgola), poi riavviare Ollama. Un modello si scarica con `ollama pull <nome>` |
+| **LM Studio** sul proprio PC | `http://localhost:1234` | avviare il server locale (scheda Developer) e attivare l'opzione CORS |
+| **Un modello del team** (Ollama su una macchina condivisa con una buona GPU) | `https://ai-team.azienda.it` | su quella macchina `OLLAMA_HOST=0.0.0.0` e `OLLAMA_ORIGINS`; se NiFi è in https serve anche un indirizzo https (un reverse proxy con certificato), perché il browser blocca le richieste http da una pagina https, tranne verso `localhost` |
+| **Un servizio AI interno** già pagato dall'azienda, compatibile con l'API di OpenAI | quello indicato dall'IT | la chiave, se la chiede, e il permesso di ricevere richieste dall'indirizzo di NiFi (CORS) |
+
+Qualche consiglio:
+
+- Un modello locale piccolo sbaglia più spesso il formato: gli errori con "Intendevi…?" aiutano, ma per flussi grandi
+  serve un modello più capace. Scegline uno pensato per il codice o per il JSON.
+- Se la risposta si interrompe ("si è fermata per lunghezza"), il modello ha un contesto troppo corto: su Ollama si
+  allunga con la variabile `OLLAMA_CONTEXT_LENGTH` (es. `16384`).
+- La prima richiesta a un modello locale è lenta (il modello si carica in memoria); le successive vanno meglio.
 
 Oltre alla scheda nifAI, l'AI si può chiamare in aiuto anche da **Life** su un singolo processor (vedi
 [§1.6](#16-life-property-e-scheduling)) e da **Autostrade** quando un test non va (vedi [§2.3](#23-risultati)).
@@ -386,8 +425,10 @@ nella bozza dentro il browser (vedi [sicurezza.md](sicurezza.md)): meglio usare 
 selezione sul canvas, aggiornamento e centratura) sono provati sulla 2.13.0, come sulla 1.28.1. Le differenze sono di
 NiFi: la 2.x non ha il variable registry.
 
-**nifAI manda il mio flusso a qualche servizio?** No. StraNiFi copia il testo negli appunti e basta: sei tu a
-incollarlo dove vuoi. I valori sensibili non vengono mai copiati; con **Anonimizza** spariscono anche host, IP, email
+**nifAI manda il mio flusso a qualche servizio?** Solo se lo chiedi tu. Con il copia e incolla StraNiFi copia il testo
+negli appunti e basta: sei tu a incollarlo dove vuoi. **Apri in Claude/ChatGPT** apre la chat con la richiesta
+nell'indirizzo della pagina (che resta nella cronologia del browser). Con un modello collegato la richiesta va solo a
+quel servizio, e solo quando premi **Invia a…**. I valori sensibili non vengono mai copiati; con **Anonimizza** spariscono anche host, IP, email
 e valori dei parametri, ma restano i nomi di processor, property, attributi e flussi (vedi
 [sicurezza.md](sicurezza.md)). Prima di incollare il flusso in un servizio esterno, verifica che sia consentito dalle
 regole della tua organizzazione.

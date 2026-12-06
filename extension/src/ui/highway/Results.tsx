@@ -3,7 +3,7 @@
 import { useState } from 'preact/hooks';
 import { debugPack } from '../../model/ai-prompts.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
-import { copyText } from '../nifai/NifaiTab.tsx';
+import { AiSend } from '../nifai/AiSend.tsx';
 import {
   attrDiff,
   checkAttr,
@@ -181,14 +181,10 @@ function AiDebug({ start, catalog, test, result, outcomes, flow }: {
   const [open, setOpen] = useState(false);
   const [expected, setExpected] = useState('');
   const [anonymize, setAnonymize] = useState(false);
-  const [note, setNote] = useState('');
-  const copy = () => {
+  const [reply, setReply] = useState('');
+  const make = () => {
     const descs = start.type ? catalog?.processor({ type: start.type, bundle: start.bundle })?.propertyDescriptors : undefined;
-    const text = debugPack({ node: start, descs, test, result, outcomes, expected, anonymize, flow });
-    copyText(text).then(
-      () => setNote('Copiato: incollalo nella chat del tuo assistente AI.'),
-      () => setNote('Non riesco a copiare negli appunti.'),
-    );
+    return debugPack({ node: start, descs, test, result, outcomes, expected, anonymize, flow });
   };
   return (
     <div class="ai-debug">
@@ -209,12 +205,12 @@ function AiDebug({ start, catalog, test, result, outcomes, flow }: {
             <input type="checkbox" checked={anonymize} onChange={() => setAnonymize(!anonymize)} />
             Anonimizza contenuti, attributi e host (resta la forma dei dati, non i valori)
           </label>
-          <div class="row">
-            <button class="btn primary" onClick={copy}>
-              Copia per l'AI
-            </button>
-            {note && <span class="muted">{note}</span>}
-          </div>
+          <AiSend build={make} copyLabel="Copia per l'AI" copiedNote="Copiato: incollalo nella chat del tuo assistente AI." onAnswer={setReply} />
+          {reply && (
+            <div class="ai-reply" data-no-tr>
+              {reply}
+            </div>
+          )}
         </>
       )}
     </div>

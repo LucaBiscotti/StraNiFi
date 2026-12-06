@@ -1,5 +1,8 @@
 // Finestra delle impostazioni di StraNiFi (⚙ nell'intestazione).
 
+import { useState } from 'preact/hooks';
+import { blockedReason, listModels } from '../model/ai-connect.ts';
+import { pageFetch } from '../nifi/api.ts';
 import { DEFAULT_SETTINGS, saveSettings, useSettings, type Lang } from '../settings.ts';
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -33,6 +36,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             <span>Autostrade: tempo massimo di un test nuovo (secondi)</span>
             <input type="number" min={5} max={600} value={s.defaultTimeoutSec} onInput={(e) => saveSettings({ defaultTimeoutSec: Number(val(e)) })} />
           </label>
+          <h3>nifAI: modello AI collegato (facoltativo)</h3>
+          <p class="muted">
+            Con un modello collegato, nifAI manda la richiesta e riceve la risposta da solo, senza copia e incolla. Va bene un
+            modello locale (Ollama, LM Studio) o un servizio interno compatibile con l'API di OpenAI. Lascia vuoto per usare solo
+            copia e incolla.
+          </p>
+          <AiLinkFields />
         </div>
         <footer class="row">
           <button class="btn small" onClick={() => saveSettings(DEFAULT_SETTINGS)}>
@@ -44,6 +54,77 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           </button>
         </footer>
       </div>
+    </div>
+  );
+}
+
+function AiLinkFields() {
+  const s = useSettings();
+  const [models, setModels] = useState<string[]>([]);
+  const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const blocked = s.aiUrl ? blockedReason(s.aiUrl, location.protocol) : undefined;
+  const probe = async () => {
+    setBusy(true);
+    setTest(null);
+    try {
+      const list = await listModels({ url: s.aiUrl, model: s.aiModel, key: s.aiKey }, pageFetch);
+      setModels(list);
+      const found = !s.aiModel || list.includes(s.aiModel);
+      setTest({
+        ok: found,
+        text: found
+          ? list.length === 1
+            ? 'Connessione riuscita: 1 modello disponibile.'
+            : `Connessione riuscita: ${list.length} modelli disponibili.`
+          : `Connessione riuscita, ma il modello "${s.aiModel}" non c'è: scegline uno dall'elenco.`,
+      });
+      if (!s.aiModel && list.length) saveSettings({ aiModel: list[0] });
+    } catch (e) {
+      setTest({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="ai-link">
+      <label class="field">
+        <span>Indirizzo</span>
+        <input
+          type="text"
+          class="ai-url"
+          value={s.aiUrl}
+          placeholder="es. http://localhost:11434 (Ollama) oppure http://localhost:1234 (LM Studio)"
+          onInput={(e) => {
+            saveSettings({ aiUrl: val(e) });
+            setTest(null);
+          }}
+        />
+      </label>
+      <label class="field">
+        <span>Modello</span>
+        <input type="text" class="ai-model" list="stranifi-ai-models" value={s.aiModel} placeholder="es. qwen2.5-coder:7b" onInput={(e) => saveSettings({ aiModel: val(e) })} />
+        <datalist id="stranifi-ai-models">
+          {models.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+      </label>
+      <label class="field">
+        <span>Chiave (solo se il servizio la chiede)</span>
+        <input type="password" autoComplete="off" value={s.aiKey} onInput={(e) => saveSettings({ aiKey: val(e) })} />
+      </label>
+      {blocked && <div class="error">{blocked}</div>}
+      <div class="row">
+        <button class="btn small" disabled={!s.aiUrl || busy || !!blocked} onClick={probe}>
+          {busy ? 'Provo…' : 'Prova la connessione'}
+        </button>
+        {test && <span class={test.ok ? 'ok ai-test' : 'error ai-test'}>{test.text}</span>}
+      </div>
+      <p class="muted">
+        Per Ollama: imposta la variabile OLLAMA_ORIGINS con l'indirizzo di questa pagina di NiFi ({location.origin}), poi
+        riavvia Ollama. Una macchina condivisa dal team va bene, ma con NiFi in https serve un indirizzo https.
+      </p>
     </div>
   );
 }

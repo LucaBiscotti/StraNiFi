@@ -1,7 +1,7 @@
 // nifAI: la bozza in formato compatto per un assistente AI (copia), e la sua risposta di nuovo nella bozza (incolla).
 // Niente viene mandato da solo a un servizio esterno: si copia e si incolla dove si vuole.
 
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { UiAdapter } from '../../adapters/adapter.ts';
 import { buildPrompt, exportAi, importAi, PROMPT_KINDS, promptExpectsJson, type AiScope, type ImportResult, type PromptKind } from '../../model/ai-format.ts';
 import type { Plan } from '../../model/compile.ts';
@@ -11,6 +11,7 @@ import type { Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
 import { shortType } from '../../nifi/types.ts';
 import { SyncBar } from '../SyncBar.tsx';
+import { AiSend } from './AiSend.tsx';
 
 interface Props {
   draft: StructureDraft;
@@ -29,21 +30,6 @@ const val = (e: Event) => (e.target as HTMLInputElement).value;
 /** Stima grossolana: il JSON compatto sta sui 3-4 caratteri per token. */
 export const estimateTokens = (chars: number) => Math.round(chars / 3.5);
 
-export function copyText(text: string): Promise<void> {
-  return navigator.clipboard.writeText(text).catch(() => {
-    // Ripiego per le pagine in cui le API degli appunti non sono permesse.
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    if (!ok) throw new Error('copy');
-  });
-}
-
 export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, info, onBack, onStructure }: Props) {
   const groups: GroupNode[] = [];
   walkDraft(draft, (n) => n.kind === 'group' && groups.push(n));
@@ -54,11 +40,11 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
   const [kind, setKind] = useState<PromptKind>('edit');
   const [request, setRequest] = useState('');
   const [show, setShow] = useState(false);
-  const [note, setNote] = useState('');
   const [answer, setAnswer] = useState('');
   const [checked, setChecked] = useState<ImportResult | null>(null);
   const [undo, setUndo] = useState<StructureDraft | null>(null);
   const [loaded, setLoaded] = useState('');
+  const [autoCheck, setAutoCheck] = useState(false);
 
   const scope: AiScope =
     scopeSel === 'processors' ? { kind: 'processors', uids: picked } : scopeSel.startsWith('g:') ? { kind: 'group', uid: scopeSel.slice(2) } : { kind: 'flow' };
@@ -72,23 +58,23 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
   const empty = !procs.length && !groups.length && !draft.chain.length;
   const noPick = scope.kind === 'processors' && !picked.length;
 
-  const copy = async (what: 'prompt' | 'doc') => {
-    if ('error' in exp) return;
-    const text = what === 'prompt' ? buildPrompt(kind, exp.text, request) : exp.text;
-    try {
-      await copyText(text);
-      // Gli id brevi (ed eventuali segnaposto) restano nella bozza: servono a riconoscere la risposta.
-      update((d) => (d.ai = exp.ai));
-      setNote(what === 'prompt' ? 'Richiesta copiata: incollala nella chat del tuo assistente AI.' : 'Flusso copiato negli appunti.');
-    } catch {
-      setNote('Non riesco a copiare negli appunti.');
-    }
+  /** Il testo da mandare; gli id brevi (ed eventuali segnaposto) restano nella bozza per riconoscere la risposta. */
+  const make = (what: 'prompt' | 'doc') => () => {
+    if ('error' in exp) return null;
+    update((d) => (d.ai = exp.ai));
+    return what === 'prompt' ? buildPrompt(kind, exp.text, request) : exp.text;
   };
 
   const check = () => {
     setLoaded('');
     setChecked(importAi(answer, draft, catalog));
   };
+  // Risposta del modello collegato: si controlla subito (dopo il ridisegno, con la bozza che ha già gli id brevi).
+  useEffect(() => {
+    if (!autoCheck) return;
+    setAutoCheck(false);
+    if (promptExpectsJson(kind)) check();
+  }, [autoCheck]);
   const load = () => {
     if (!checked?.draft) return;
     setUndo(draft);
@@ -165,18 +151,21 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
                 <div class="error">{exp.error}</div>
               ) : (
                 <>
-                  <div class="row">
-                    <button class="btn primary" disabled={noPick} onClick={() => copy('prompt')}>
-                      Copia richiesta e flusso
-                    </button>
-                    <button class="btn" disabled={noPick} onClick={() => copy('doc')}>
-                      Copia solo il flusso
-                    </button>
-                    <span class="muted">
-                      {exp.text.length} caratteri · circa {estimateTokens(exp.text.length)} token
-                    </span>
+                  <AiSend
+                    build={make('prompt')}
+                    copyLabel="Copia richiesta e flusso"
+                    copiedNote="Richiesta copiata: incollala nella chat del tuo assistente AI."
+                    copyOnly={{ label: 'Copia solo il flusso', build: make('doc'), note: 'Flusso copiato negli appunti.' }}
+                    disabled={noPick}
+                    onAnswer={(text) => {
+                      setAnswer(text);
+                      setChecked(null);
+                      setAutoCheck(true);
+                    }}
+                  />
+                  <div class="muted nifai-size">
+                    {exp.text.length} caratteri · circa {estimateTokens(exp.text.length)} token
                   </div>
-                  {note && <div class="muted nifai-note">{note}</div>}
                   <h3 class="toggle" onClick={() => setShow(!show)}>
                     {show ? '▾' : '▸'} Documento
                   </h3>

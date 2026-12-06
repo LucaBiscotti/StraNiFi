@@ -17,7 +17,7 @@ export class NiFiError extends Error {
  * In Firefox il fetch di un content script parte dall'estensione (origine moz-extension://);
  * content.fetch invece parte dalla pagina, come in Chrome: stessa origine e stessi cookie di NiFi.
  */
-const pageFetch: typeof fetch = (input, init) => {
+export const pageFetch: typeof fetch = (input, init) => {
   const page = (globalThis as any).content;
   return typeof page?.fetch === 'function' ? page.fetch(input, init) : fetch(input, init);
 };

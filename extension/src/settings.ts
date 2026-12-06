@@ -13,9 +13,15 @@ export interface Settings {
   recentCount: number;
   /** Highway: tempo massimo predefinito di un test nuovo, in secondi. */
   defaultTimeoutSec: number;
+  /** nifAI: indirizzo del modello collegato (Ollama, LM Studio, servizio interno); vuoto = solo copia e incolla. */
+  aiUrl: string;
+  /** nifAI: nome del modello. */
+  aiModel: string;
+  /** nifAI: chiave, solo se il servizio interno la chiede. */
+  aiKey: string;
 }
 
-export const DEFAULT_SETTINGS: Settings = { lang: 'it', autoClose: false, recentCount: 5, defaultTimeoutSec: 30 };
+export const DEFAULT_SETTINGS: Settings = { lang: 'it', autoClose: false, recentCount: 5, defaultTimeoutSec: 30, aiUrl: '', aiModel: '', aiKey: '' };
 
 const KEY = 'stranifi:settings';
 
@@ -27,6 +33,9 @@ export function normalizeSettings(raw: unknown): Settings {
     autoClose: !!s.autoClose,
     recentCount: Math.max(0, Math.min(50, Math.floor(Number(s.recentCount) || 0))),
     defaultTimeoutSec: Math.max(5, Math.min(600, Math.floor(Number(s.defaultTimeoutSec) || 30))),
+    aiUrl: typeof s.aiUrl === 'string' ? s.aiUrl.trim() : '',
+    aiModel: typeof s.aiModel === 'string' ? s.aiModel.trim() : '',
+    aiKey: typeof s.aiKey === 'string' ? s.aiKey.trim() : '',
   };
 }
 
@@ -55,6 +64,9 @@ export function saveSettings(next: Partial<Settings>) {
     /* fuori dall'estensione (test) */
   }
 }
+
+/** Il modello collegato, se le impostazioni ne indicano uno. */
+export const aiLinkOf = (s: Settings) => (s.aiUrl && s.aiModel ? { url: s.aiUrl, model: s.aiModel, key: s.aiKey || undefined } : undefined);
 
 export function onSettings(fn: (s: Settings) => void): () => void {
   listeners.add(fn);

@@ -126,6 +126,7 @@ parametro, così i test d'integrazione gli passano un client Node con le credenz
 | `boring.ts`, `avro.ts` | Collegamento dei controller service (anche ereditati dai gruppi superiori), parametri, variabili, impostazioni delle code, schema Avro da un esempio. |
 | `services-admin.ts` | Servizi a livello di controller: elenco, creazione, modifica, attivazione ed eliminazione immediate (non passano dalla bozza). |
 | `ai-format.ts` | nifAI: bozza ↔ formato compatto `stranifi-ai/1` (esportazione per ambito, import tollerante con errori e suggerimenti, elenco delle modifiche), anonimizzazione reversibile, richieste pronte. |
+| `ai-connect.ts` | nifAI senza copia e incolla: chiamata a un modello collegato con l'API compatibile con OpenAI (Ollama, LM Studio, servizi interni), elenco dei modelli, errori spiegati (CORS, http da https, chiave), link alle chat di Claude e ChatGPT. Riceve il `fetch` come parametro. |
 | `ai-prompts.ts` | nifAI fuori dalla scheda: richiesta e risposta per un processor (Life, "Fatti aiutare dall'AI") e pacchetto di debug di un test di Highway. |
 | `highway.ts` | Modello dei test: grafo, percorso, uscite, campioni, attese e confronto. |
 | `highway-run.ts` | Esecuzione di un test su NiFi. |
@@ -292,9 +293,13 @@ processor mette in cima gli ultimi provati (quanti, lo dicono le impostazioni).
 
 ## 4b. nifAI
 
-nifAI non chiama nessun servizio: produce testo da copiare e legge testo incollato. Tutta la logica è in
-`model/ai-format.ts` (pura, testata in `ai-format.test.ts`); l'interfaccia è `ui/nifai/NifaiTab.tsx`, più
-`ui/life/AiAssist.tsx` in Life e `AiDebug` in `ui/highway/Results.tsx`.
+nifAI produce un testo per un assistente AI e legge la risposta. La logica è in `model/ai-format.ts` (pura, testata
+in `ai-format.test.ts`); l'interfaccia è `ui/nifai/NifaiTab.tsx`, più `ui/life/AiAssist.tsx` in Life e `AiDebug` in
+`ui/highway/Results.tsx`. Tutti e tre usano `ui/nifai/AiSend.tsx` per far arrivare la richiesta all'AI: copia negli
+appunti, chat di Claude o ChatGPT aperta con la richiesta nell'indirizzo (`chatUrl`, fino a 8000 caratteri), oppure
+il modello collegato nelle impostazioni (`askModel` in `model/ai-connect.ts`, con il `pageFetch` di `nifi/api.ts`
+così la richiesta ha l'origine di NiFi anche su Firefox). La risposta del modello finisce nella stessa casella del
+copia e incolla e un `useEffect` la controlla dopo il ridisegno, quando la bozza ha già gli id brevi appena salvati.
 
 ```
  bozza ──exportAi(scope, anonymize)──► { doc, text, ai } ──buildPrompt──► appunti

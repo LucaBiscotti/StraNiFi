@@ -1,11 +1,15 @@
 // Prova di nifAI nel browser, solo sulla bozza (niente viene creato su NiFi):
 // - scheda nifAI: documento compatto, copia negli appunti, risposta incollata (con testo intorno), controllo,
 //   elenco delle modifiche, caricamento nella bozza; un errore di battitura nel tipo con il suggerimento;
-// - Life: "Fatti aiutare dall'AI" su JoltTransformJSON, risposta applicata e provata subito dall'editor Jolt.
+// - modello collegato (un finto server compatibile con OpenAI, al posto di Ollama): impostazioni con prova della
+//   connessione, "Invia a …" con la risposta controllata da sola; "Apri in Claude" apre la chat con la richiesta;
+// - Life: "Fatti aiutare dall'AI" su JoltTransformJSON, risposta del modello applicata e provata dall'editor Jolt.
 // Uso: npm run build && node test/e2e/nifai.e2e.ts [porta] [cartella-screenshot]
 
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import puppeteer from 'puppeteer-core';
 
@@ -22,13 +26,45 @@ const CHROME = process.env.CHROME_PATH ?? 'C:\\Program Files\\Google\\Chrome\\Ap
 const origin = `https://localhost:${port}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// ------------------------------------------------ finto modello AI (API compatibile con OpenAI, come Ollama)
+const seen: { path: string; origin?: string }[] = [];
+const LIFE_REPLY = 'Usa uno shift:\n```json\n{ "properties": { "Jolt Specification": [ { "operation": "shift", "spec": { "a": "b" } } ] } }\n```';
+function mockReply(prompt: string): string {
+  if (prompt.includes('rinomina il campo a in b')) return LIFE_REPLY;
+  const doc = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(prompt)![1]);
+  doc.flow.chain.push({ type: 'LogAttribute', name: 'Log dal modello' });
+  return 'Ecco fatto:\n\n```json\n' + JSON.stringify(doc, null, 2) + '\n```';
+}
+const mock = createServer((req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin ?? '*');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  if (req.method === 'OPTIONS') return res.end();
+  seen.push({ path: req.url ?? '', origin: req.headers.origin });
+  let body = '';
+  req.on('data', (c) => (body += c));
+  req.on('end', () => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'mock-ai' }] }));
+    if (req.url === '/v1/chat/completions') {
+      const prompt = JSON.parse(body).messages[0].content;
+      return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: mockReply(prompt) }, finish_reason: 'stop' }] }));
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+});
+await new Promise<void>((r) => mock.listen(0, () => r()));
+const mockUrl = `http://localhost:${(mock.address() as AddressInfo).port}`;
+
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
   acceptInsecureCerts: true,
   enableExtensions: [resolve('dist')],
   defaultViewport: { width: 1600, height: 1000 },
-  args: ['--ignore-certificate-errors'],
+  // Le chat esterne non vengono davvero aperte: i loro nomi puntano a una porta chiusa.
+  args: ['--ignore-certificate-errors', '--host-resolver-rules=MAP claude.ai 127.0.0.1, MAP chatgpt.com 127.0.0.1'],
 });
 const errors: string[] = [];
 try {
@@ -144,6 +180,44 @@ try {
   assert.equal(await page.$($('.nifai-check .btn.primary')), null);
   await page.screenshot({ path: `${shots}/ai-3-errore.png` });
 
+  // ------------------------------------------------ modello collegato: impostazioni e "Invia a …"
+  await page.click($('.gear'));
+  await page.waitForSelector($('.picker.settings .ai-url'));
+  await page.type($('.picker.settings .ai-url'), mockUrl);
+  await clickText('.picker.settings .btn', 'Prova la connessione');
+  await page.waitForSelector($('.ai-test'));
+  assert.equal(await page.$eval($('.ai-test'), (e) => e.textContent), 'Connessione riuscita: 1 modello disponibile.');
+  assert.equal(await page.$eval($('.picker.settings .ai-model'), (e) => (e as HTMLInputElement).value), 'mock-ai');
+  await page.screenshot({ path: `${shots}/ai-5-impostazioni.png` });
+  await page.click($('.picker.settings footer .btn.primary'));
+  await page.waitForSelector($('.picker.settings'), { hidden: true });
+
+  await page.waitForSelector($('.nifai .ai-send-model'));
+  assert.equal(await page.$eval($('.nifai .ai-send-model'), (e) => e.textContent), 'Invia a mock-ai');
+  await page.click($('.nifai .ai-send-model'));
+  await page.waitForFunction(
+    () => [...document.querySelector('#stranifi-root')!.shadowRoot!.querySelectorAll('.nifai-changes li')].some((e) => e.textContent!.includes('Log dal modello')),
+    { timeout: 15000 },
+  );
+  const fromModel = await texts('.nifai-changes li');
+  assert.deepEqual(fromModel, ['Nuovo: Log dal modello (LogAttribute)'], 'controllo automatico della risposta: solo il processor aggiunto');
+  assert.match(await page.$eval($('.nifai-answer'), (e) => (e as HTMLTextAreaElement).value), /^Ecco fatto:/);
+  const chat = seen.find((r) => r.path === '/v1/chat/completions');
+  assert.equal(chat?.origin, origin, 'la richiesta parte dalla pagina di NiFi (per OLLAMA_ORIGINS)');
+  await page.screenshot({ path: `${shots}/ai-6-modello.png` });
+  await clickText('.nifai .btn', 'Carica nella bozza');
+  await page.waitForSelector($('.nifai-loaded'));
+
+  // "Apri in Claude": scheda nuova con la chat (il dominio qui non risponde: conta l'indirizzo).
+  const opened = browser.waitForTarget((t) => t.url().startsWith('https://claude.ai/new'), { timeout: 10000 });
+  await page.click($('.nifai .ai-open-claude'));
+  const target = await opened;
+  const q = new URL(target.url()).searchParams.get('q');
+  if (q !== null) assert.match(q, /stranifi-ai\/1/);
+  assert.match(await page.$eval($('.nifai .ai-note'), (e) => e.textContent ?? ''), /Aperta la chat di Claude/);
+  await (await target.page())?.close();
+  await page.bringToFront();
+
   // ------------------------------------------------ Life: aiuto dell'AI su Jolt
   await clickText('.step', 'Life');
   await clickText('.proc-list li', 'JoltTransformJSON');
@@ -161,13 +235,9 @@ try {
   assert.match(ask, /JoltTransformJSON/);
   assert.match(ask, /rinomina il campo a in b/);
   assert.ok(ask.includes('"c": "x"'), 'esempio nella richiesta');
-  await paste(
-    '.ai-assist textarea',
-    'Usa uno shift:\n```json\n{ "properties": { "Jolt Specification": [ { "operation": "shift", "spec": { "a": "b" } } ] } }\n```',
-    3,
-  );
-  await clickText('.ai-assist .btn', 'Controlla');
-  await page.waitForSelector($('.ai-assist .nifai-changes li'));
+  // Risposta dal modello collegato: controllata da sola.
+  await page.click($('.ai-assist .ai-send-model'));
+  await page.waitForSelector($('.ai-assist .nifai-changes li'), { timeout: 15000 });
   assert.match((await texts('.ai-assist .nifai-changes li')).join(' '), /Jolt Specification/);
   await clickText('.ai-assist .btn', 'Applica al processor');
   await page.waitForSelector($('.jolt-try'));
@@ -184,4 +254,5 @@ try {
   throw e;
 } finally {
   await browser.close();
+  mock.close();
 }

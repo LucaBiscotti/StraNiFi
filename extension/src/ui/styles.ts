@@ -302,7 +302,17 @@ code { background: #eef2f4; padding: 0 4px; border-radius: 2px; font-size: 12px;
 .nifai-request, .nifai-answer { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
 .nifai-answer { min-height: 220px; font-size: 12px; }
 .nifai-doc { max-height: 340px; overflow: auto; background: #f7f9fa; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; font-size: 11px; margin: 0; white-space: pre; }
-.nifai-note { margin: 4px 0 8px; }
+.nifai-size { margin: -4px 0 8px; }
+.ai-send .row { flex-wrap: wrap; margin-bottom: 6px; }
+.ai-note { margin: 2px 0 8px; }
+.ai-wait { align-items: center; gap: 8px; }
+.spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--teal); border-radius: 50%; animation: stranifi-spin 0.8s linear infinite; }
+@keyframes stranifi-spin { to { transform: rotate(360deg); } }
+.ai-reply { white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; margin-bottom: 10px; max-height: 360px; overflow: auto; font-size: 12px; }
+.ai-link h3, .settings-body h3 { margin: 8px 0 0; }
+.ai-link { display: flex; flex-direction: column; gap: 8px; }
+.ai-link .field input { width: 100%; box-sizing: border-box; }
+.ai-test { font-size: 12px; }
 .nifai-check ul { margin: 4px 0 0; padding-left: 18px; }
 .nifai-changes li { margin: 2px 0; }
 .el-cat { margin-top: 8px; }

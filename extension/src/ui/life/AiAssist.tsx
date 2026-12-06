@@ -1,13 +1,13 @@
 // Life: "Fatti aiutare dall'AI". Esempio in ingresso e uscita attesa → richiesta da copiare; la risposta incollata
 // cambia le property del processor e gli editor di Life (Jolt, JsonPath, regex) la provano subito sull'esempio.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { SpecialEditor } from '../../model/life.ts';
 import { lifeAnswer, lifePrompt } from '../../model/ai-prompts.ts';
 import type { ImportResult } from '../../model/ai-format.ts';
 import { findNode, type ProcessorNode, type StructureDraft } from '../../model/structure.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
-import { copyText } from '../nifai/NifaiTab.tsx';
+import { AiSend } from '../nifai/AiSend.tsx';
 
 const val = (e: Event) => (e.target as HTMLTextAreaElement).value;
 
@@ -33,6 +33,7 @@ export function AiAssist({ draft, node, catalog, update, special, onApplied }: {
   const [answer, setAnswer] = useState('');
   const [checked, setChecked] = useState<(ImportResult & { node?: ProcessorNode }) | null>(null);
   const [note, setNote] = useState('');
+  const [autoCheck, setAutoCheck] = useState(false);
   const keys = special ? SAMPLE_KEYS[special] : undefined;
   const m = node.meta ?? {};
   const input = m.aiInput ?? (keys ? (m[keys[0]] ?? '') : '');
@@ -46,16 +47,17 @@ export function AiAssist({ draft, node, catalog, update, special, onApplied }: {
       n.meta[k] = v;
     });
 
-  const copy = async () => {
+  const make = () => {
     const { text, ai } = lifePrompt(draft, node, catalog, { input, expected, ask, anonymize });
-    try {
-      await copyText(text);
-      update((d) => (d.ai = ai));
-      setNote('Richiesta copiata: incollala nella chat del tuo assistente AI, poi incolla qui sotto la risposta.');
-    } catch {
-      setNote('Non riesco a copiare negli appunti.');
-    }
+    update((d) => (d.ai = ai));
+    return text;
   };
+  const check = () => setChecked(lifeAnswer(answer, draft, node, catalog));
+  useEffect(() => {
+    if (!autoCheck) return;
+    setAutoCheck(false);
+    check();
+  }, [autoCheck]);
 
   const apply = () => {
     const res = checked;
@@ -113,12 +115,19 @@ export function AiAssist({ draft, node, catalog, update, special, onApplied }: {
             <input type="checkbox" checked={anonymize} onChange={() => setAnonymize(!anonymize)} />
             Anonimizza gli esempi (lettere → x/X, cifre → 9: resta la forma, non i dati) e gli host
           </label>
-          <div class="row">
-            <button class="btn primary" disabled={!ask.trim() && !input.trim()} onClick={copy}>
-              Copia richiesta
-            </button>
-            {note && <span class="muted">{note}</span>}
-          </div>
+          <AiSend
+            build={make}
+            copyLabel="Copia richiesta"
+            copiedNote="Richiesta copiata: incollala nella chat del tuo assistente AI, poi incolla qui sotto la risposta."
+            disabled={!ask.trim() && !input.trim()}
+            onAnswer={(text) => {
+              setAnswer(text);
+              setChecked(null);
+              setNote('');
+              setAutoCheck(true);
+            }}
+          />
+          {note && <div class="muted ai-note">{note}</div>}
           <label class="field">
             <span>Risposta dell'AI</span>
             <textarea
@@ -133,7 +142,7 @@ export function AiAssist({ draft, node, catalog, update, special, onApplied }: {
             />
           </label>
           <div class="row">
-            <button class="btn" disabled={!answer.trim()} onClick={() => setChecked(lifeAnswer(answer, draft, node, catalog))}>
+            <button class="btn" disabled={!answer.trim()} onClick={check}>
               Controlla
             </button>
             {checked?.node && checked.changes.length > 0 && (
