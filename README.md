@@ -1,94 +1,92 @@
 # StraNiFi
 
-> **Progetto vibecodato.** StraNiFi è stato scritto quasi per intero da un'AI (Claude, tramite Claude Code) seguendo
-> le indicazioni e le prove di una persona: il codice non è stato rivisto riga per riga da uno sviluppatore. È coperto da
-> test automatici (unitari, di integrazione su NiFi vero e end-to-end nel browser), ma usalo con prudenza, prima su
-> un'istanza di prova e non in produzione.
->
-> *This project was vibe-coded: it was written almost entirely by an AI (Claude, via Claude Code) under a person's
-> direction. It has automated tests, but no line-by-line human review: try it on a test NiFi instance first.*
+> **Vibe-coded project.** StraNiFi was written almost entirely by an AI (Claude, via Claude Code), following a
+> person's direction and testing. The code has not been reviewed line by line by a developer. It is covered by
+> automated tests (unit tests, integration tests against a real NiFi, and end-to-end tests in the browser), but use it
+> with care: try it on a test instance first, not in production.
 
-Estensione browser (Chrome, Edge, Firefox) per Apache NiFi 1.x e 2.x che ne semplifica l'uso. L'interfaccia è in
-italiano o in inglese (⚙ → Lingua / Language).
+A browser extension (Chrome, Edge, Firefox) for Apache NiFi 1.x and 2.x that makes NiFi easier to use. The interface
+is available in Italian or English (⚙ → Lingua / Language).
 
-- **Processor X**: creazione guidata dei flussi in tre fasi, più nifAI
-  - *Structure*: catena di processor allineata in automatico, placeholder `+`, gestione delle relationship (failure, retry, unmatched…), diramazioni e process group con porte gestite (anche più porte di ingresso e di uscita). I gestori degli errori possono avere più tappe (es. UpdateAttribute → PutDatabaseRecord), ognuna con un componente per tutti, uno per processor o uno per gruppo di processor.
-  - *Life*: properties e scheduling di ogni processor, con editor semplificati (RouteOnAttribute senza EL, UpdateAttribute, EvaluateJsonPath, ExtractText, JoltTransformJSON con prova della spec dentro StraNiFi) e le funzioni dell'Expression Language consultabili e cercabili, da inserire nel campo con un clic.
-  - *Boring stuff*: controller service (del flusso, dei gruppi superiori e del controller), parametri, variabili (NiFi 1.x), schemi Avro da payload di esempio, strategie delle code.
-  - *nifAI*: il flusso in un formato compatto per un assistente AI qualsiasi (circa il 90% più corto del JSON di NiFi), con richieste pronte e anonimizzazione facoltativa; la risposta incollata viene controllata (errori con suggerimenti, elenco delle modifiche) e caricata nella bozza. Anche in Life ("Fatti aiutare dall'AI" su un processor) e in Autostrade ("Chiedi all'AI perché non va"). Niente abbonamenti in più: si copia e incolla nella chat che si ha già, si apre Claude, ChatGPT o Gemini con la richiesta già scritta, oppure si collega un modello locale o aziendale (Ollama, LM Studio, servizi compatibili con l'API di OpenAI) che risponde da solo.
-- **Autostrade** (Highway in inglese): test di un singolo processor con input simulato, oppure di un tratto di flusso (inizio, fine, esclusioni, numero di flowfile), con output atteso preimpostato e suite di test da rilanciare insieme.
+- **Processor X**: guided flow building in three phases, plus nifAI
+  - *Structure*: a chain of processors laid out automatically, `+` placeholders, relationship handling (failure, retry, unmatched…), branches, and process groups with managed ports (including multiple input and output ports). Error handlers can have several steps (e.g. UpdateAttribute → PutDatabaseRecord), each with one component shared by all, one per processor, or one per group of processors.
+  - *Life*: properties and scheduling for each processor, with simplified editors (RouteOnAttribute without EL, UpdateAttribute, EvaluateJsonPath, ExtractText, JoltTransformJSON with spec testing inside StraNiFi) and a searchable reference of the Expression Language functions, which you can insert into a field with one click.
+  - *Boring stuff*: controller services (of the flow, of parent groups and of the controller), parameters, variables (NiFi 1.x), Avro schemas from a sample payload, queue strategies.
+  - *nifAI*: the flow in a compact format for any AI assistant (about 90% shorter than NiFi's JSON), with ready-made prompts and optional anonymization. The pasted answer is checked (errors with suggestions, list of changes) and loaded into the draft. Also available in Life ("Get help from the AI" on a processor) and in Highway ("Ask the AI why it does not work"). No extra subscriptions: copy and paste into the chat you already use, open Claude, ChatGPT or Gemini with the prompt already filled in, or connect a local or company model (Ollama, LM Studio, any OpenAI-compatible service) that answers on its own.
+- **Highway** (Autostrade in the Italian UI): test a single processor with simulated input, or a section of a flow (start, end, exclusions, number of flowfiles), with preset expected output and test suites you can rerun together.
 
-Processor X modifica anche i flussi che esistono già: seleziona sul canvas un process group (o alcuni componenti, o
-niente per il gruppo aperto) e premi **Importa dal canvas**. Da lì cambi struttura e property, e **Applica modifiche**
-mostra l'elenco delle operazioni prima di eseguirle. Tocca solo quello che è nella bozza; i componenti spostati in un
-altro process group non vengono ricreati.
+Processor X also edits existing flows: select a process group on the canvas (or some components, or nothing for the
+open group) and press **Import from canvas**. From there you change structure and properties, and **Apply changes**
+shows the list of operations before running them. It only touches what is in the draft; components moved to another
+process group are not recreated.
 
-Autostrade lavora sul process group aperto e non tocca il flusso vero. Copia i componenti da provare in un process group
-temporaneo, dentro quello originale (così vedono gli stessi controller service e parametri). Lì manda i flowfile di
-esempio e cattura quello che esce. Alla fine il gruppo temporaneo viene cancellato. I processor però girano davvero:
-quelli che scrivono su sistemi esterni (Put*, Publish*, InvokeHTTP…) lo fanno anche durante il test, e Autostrade chiede
-conferma prima di partire.
+Highway works on the open process group and does not touch the real flow. It copies the components under test into a
+temporary process group inside the original one (so they see the same controller services and parameters), sends the
+sample flowfiles there and captures what comes out. At the end the temporary group is deleted. The processors do run
+for real, though: those that write to external systems (Put*, Publish*, InvokeHTTP…) do so during the test too, and
+Highway asks for confirmation before starting.
 
-Documentazione completa (guida d'uso, architettura, sviluppo, sicurezza, test): [docs/](docs/README.md).
-Stato e prossimi passi: [TODO.md](TODO.md).
+Full documentation (user guide, architecture, development, security, tests; in Italian): [docs/](docs/README.md).
+Status and next steps: [TODO.md](TODO.md).
 
-## Installare l'estensione
+## Installing the extension
 
 ```powershell
 cd extension
 npm install
-npm run build               # crea extension/dist (Chrome/Edge) e extension/dist-firefox
-npm run package             # facoltativo: zip pronti in extension/release/
+npm run build               # builds extension/dist (Chrome/Edge) and extension/dist-firefox
+npm run package             # optional: ready-made zips in extension/release/
 ```
 
 **Chrome / Edge**
 
-1. Apri `chrome://extensions` (o `edge://extensions`) e attiva **Modalità sviluppatore**.
-2. **Carica estensione non pacchettizzata** → scegli la cartella `extension/dist`.
+1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+2. **Load unpacked** → choose the `extension/dist` folder.
 
-**Firefox** (128 o successivo)
+**Firefox** (128 or later)
 
-1. Apri `about:debugging#/runtime/this-firefox`.
-2. **Carica componente aggiuntivo temporaneo** → scegli `extension/dist-firefox/manifest.json`.
-   Un'estensione temporanea resta caricata fino alla chiusura di Firefox.
+1. Open `about:debugging#/runtime/this-firefox`.
+2. **Load Temporary Add-on** → choose `extension/dist-firefox/manifest.json`.
+   A temporary extension stays loaded until Firefox is closed.
 
-Poi apri NiFi (qualsiasi indirizzo che finisca in `/nifi/`) e fai login: nella barra dei componenti compaiono
-**X** (Processor X) e **Autostrade** (Highway con l'interfaccia in inglese). L'estensione riconosce da sola la versione di NiFi; 1.x e 2.x sono supportate entrambe.
+Then open NiFi (any address ending in `/nifi/`) and log in: **X** (Processor X) and **Highway** (Autostrade with the
+Italian interface) appear in the components toolbar. The extension detects the NiFi version by itself; both 1.x and
+2.x are supported.
 
-Dopo una modifica al codice: `npm run build` e il tasto ↻ sulla scheda dell'estensione, poi ricarica la pagina di NiFi.
-Durante lo sviluppo `npm run watch` ricompila a ogni salvataggio.
+After changing the code: `npm run build`, press ↻ on the extension's card, then reload the NiFi page.
+During development `npm run watch` rebuilds on every save.
 
-## Test
+## Tests
 
 ```powershell
 cd extension
-npm test                       # modello, impaginazione, Jolt, traduzioni: senza NiFi
+npm test                       # model, layout, Jolt, translations: no NiFi needed
 npm run typecheck
-npm run test:nifi -- 9443      # su NiFi vero (8443 per la 2.x): crea "StraNiFi demo", lo reimporta, lo modifica, blocchi e rollback, servizi, parametri, variabili, code
-npm run test:highway -- 9443   # Highway su NiFi vero: SINGLE, sorgente, FLOW con esclusioni e servizi, pulizia
-npm run test:jolt -- 9443      # il motore Jolt di StraNiFi confrontato con quello di NiFi
-npm run test:e2e -- 9443       # Chrome + estensione su NiFi 1.x; screenshot in test-results/
-npm run test:e2e2 -- 8443      # Chrome + estensione su NiFi 2.x
-npm run test:firefox -- 8443   # Firefox + estensione (9443 o 8443)
-npm run test:i18n -- 9443      # interfaccia in inglese: segnala i testi rimasti in italiano
-npm run test:editors -- 9443   # editor di Life (RouteOnAttribute, UpdateAttribute, funzioni EL) e rami di Structure
+npm run test:nifi -- 9443      # against a real NiFi (8443 for 2.x): creates "StraNiFi demo", reimports it, edits it, blocks and rollback, services, parameters, variables, queues
+npm run test:highway -- 9443   # Highway against a real NiFi: SINGLE, source, FLOW with exclusions and services, cleanup
+npm run test:jolt -- 9443      # StraNiFi's Jolt engine compared with NiFi's
+npm run test:e2e -- 9443       # Chrome + extension on NiFi 1.x; screenshots in test-results/
+npm run test:e2e2 -- 8443      # Chrome + extension on NiFi 2.x
+npm run test:firefox -- 8443   # Firefox + extension (9443 or 8443)
+npm run test:i18n -- 9443      # English interface: reports text still in Italian
+npm run test:editors -- 9443   # Life editors (RouteOnAttribute, UpdateAttribute, EL functions) and Structure branches
 ```
 
-Dettagli in [docs/test.md](docs/test.md).
+Details in [docs/test.md](docs/test.md).
 
-## Ambiente di sviluppo: NiFi locale (Docker)
+## Development environment: local NiFi (Docker)
 
-Requisiti: Docker Desktop avviato.
+Requirements: Docker Desktop running.
 
 ```powershell
-copy .env.example .env      # poi imposta NIFI_PASSWORD (almeno 12 caratteri)
-docker compose up -d        # primo avvio: 1-2 minuti
+copy .env.example .env      # then set NIFI_PASSWORD (at least 12 characters)
+docker compose up -d        # first start: 1-2 minutes
 ```
 
-- UI NiFi 1.x: <https://localhost:9443/nifi> · NiFi 2.x: <https://localhost:8443/nifi> (certificato self-signed: accetta l'avviso del browser)
-- Credenziali: `NIFI_USERNAME` / `NIFI_PASSWORD` in `.env` (il file non va mai committato)
-- Log: `docker compose logs -f nifi1` (1.x) o `nifi` (2.x)
-- Stop: `docker compose down` (i dati restano nei volumi)
-- Reset completo: `docker compose down -v`
+- NiFi 1.x UI: <https://localhost:9443/nifi> · NiFi 2.x: <https://localhost:8443/nifi> (self-signed certificate: accept the browser warning)
+- Credentials: `NIFI_USERNAME` / `NIFI_PASSWORD` in `.env` (never commit this file)
+- Logs: `docker compose logs -f nifi1` (1.x) or `nifi` (2.x)
+- Stop: `docker compose down` (data stays in the volumes)
+- Full reset: `docker compose down -v`
 
-La cartella `samples/` è montata nel container in `/opt/nifi/samples`: serve per i file di input dei test.
+The `samples/` folder is mounted in the container at `/opt/nifi/samples`: it holds the input files for the tests.
