@@ -99,7 +99,7 @@ extension/
 │  │  ├─ queues.ts            elenco, contenuto e svuotamento delle code
 │  │  └─ types.ts
 │  ├─ model/                  logica pura, testabile senza browser né NiFi (tranne sync, relayout, highway-run)
-│  └─ ui/                     componenti Preact (structure/, life/, boring/, highway/)
+│  └─ ui/                     componenti Preact (structure/, life/, boring/, nifai/, highway/)
 └─ test/                      unit, integrazione, e2e (vedi test.md)
 ```
 
@@ -125,6 +125,8 @@ parametro, così i test d'integrazione gli passano un client Node con le credenz
 | `jolt-engine.ts` | Motore Jolt in TypeScript (shift, default, remove, cardinality, modify, sort, …) per provare la spec dentro StraNiFi; verificato contro il Jolt di NiFi da `test:jolt`. |
 | `boring.ts`, `avro.ts` | Collegamento dei controller service (anche ereditati dai gruppi superiori), parametri, variabili, impostazioni delle code, schema Avro da un esempio. |
 | `services-admin.ts` | Servizi a livello di controller: elenco, creazione, modifica, attivazione ed eliminazione immediate (non passano dalla bozza). |
+| `ai-format.ts` | nifAI: bozza ↔ formato compatto `stranifi-ai/1` (esportazione per ambito, import tollerante con errori e suggerimenti, elenco delle modifiche), anonimizzazione reversibile, richieste pronte. |
+| `ai-prompts.ts` | nifAI fuori dalla scheda: richiesta e risposta per un processor (Life, "Fatti aiutare dall'AI") e pacchetto di debug di un test di Highway. |
 | `highway.ts` | Modello dei test: grafo, percorso, uscite, campioni, attese e confronto. |
 | `highway-run.ts` | Esecuzione di un test su NiFi. |
 
@@ -161,7 +163,9 @@ Una bozza descrive un flusso come catene di nodi, non come un grafo libero:
   si arriva con "vai a" (`linkPoints`);
 - **Boring stuff**: `services` (quelli con `inherited` stanno in un gruppo superiore), `parameters`, `variables`
   (variable registry della 1.x), `queues`;
-- **legame con NiFi**: `target` (process group di destinazione) e `bindings` (chiave del piano → id NiFi).
+- **legame con NiFi**: `target` (process group di destinazione) e `bindings` (chiave del piano → id NiFi);
+- **nifAI** (`ai`): gli id brevi dell'ultimo documento copiato per un assistente AI e i segnaposto
+  dell'anonimizzazione, per riconoscere la risposta (vedi [§4b](#4b-nifai)).
 
 Le bozze vengono salvate per origine (`stranifi:draft:<origin>`). `migrateDraft` aggiorna quelle salvate con
 versioni precedenti del modello (schema 1 → 2, gestori a una tappa → tappe).
@@ -286,6 +290,51 @@ I test di Highway vengono salvati per origine (`stranifi:highway:<origin>`), uno
 process group (`f:<id>`). La vista SUITE li rilancia tutti, uno dopo l'altro, e mostra l'esito di ognuno; l'elenco dei
 processor mette in cima gli ultimi provati (quanti, lo dicono le impostazioni).
 
+## 4b. nifAI
+
+nifAI non chiama nessun servizio: produce testo da copiare e legge testo incollato. Tutta la logica è in
+`model/ai-format.ts` (pura, testata in `ai-format.test.ts`); l'interfaccia è `ui/nifai/NifaiTab.tsx`, più
+`ui/life/AiAssist.tsx` in Life e `AiDebug` in `ui/highway/Results.tsx`.
+
+```
+ bozza ──exportAi(scope, anonymize)──► { doc, text, ai } ──buildPrompt──► appunti
+                                            │
+                                            └─► draft.ai = { token, ids, anon }
+ testo incollato ──parseLoose──► doc ──importAi(doc, bozza, catalogo)──► { draft?, errors, warnings, changes }
+```
+
+- **Formato `stranifi-ai/1`.** In cima `format`, `_instructions` (le regole per l'AI, nella lingua dell'interfaccia),
+  `draft` (un token della bozza) e `scope` (`flow`, `group`, `processors`); poi `flow` con `chain`, `entries`
+  (le lane), `handlers` (i gestori), `rules`, `services`, `parameters`, `variables`, `queues`. Ogni processor ha un id
+  breve (`p1`, `f1` funnel, `g1` gruppo, `e1` lane, `x1` uscita di un gruppo, `h1` gestore, `s1` servizio, `n1`
+  servizio esistente fuori dalla bozza), il tipo breve, le property con il **nome visualizzato** e solo se diverse dal
+  predefinito, `next`, le eccezioni alle regole, i rami e lo scheduling. Le azioni sono `terminate`, `loop`, `next`,
+  `open`, `keep`, `handler:hN`, `goto:<id>`. I riferimenti ai servizi sono `service:sN`; i valori sensibili
+  `<sensitive>`; i valori JSON (es. la spec Jolt) oggetti veri, non stringhe.
+- **Id.** `exportAi` assegna gli id in ordine di visita e li salva in `draft.ai.ids` (id breve → chiave della bozza)
+  quando l'utente copia. `importAi` li usa per riconoscere i componenti: un id sconosciuto, di un'altra bozza (token
+  diverso) o di tipo diverso diventa un componente nuovo; gli id doppi sono un errore. L'import fa due passate:
+  prima assegna una chiave a ogni id nuovo, così un `goto` può puntare a un processor che compare dopo.
+- **Import tollerante.** `parseLoose` cerca il JSON nei blocchi di codice e poi tra la prima `{` e l'ultima `}`;
+  `cleanJson` toglie commenti, virgole finali e virgolette tipografiche. Tipi, azioni, property e relationship
+  sconosciuti vengono confrontati con quelli possibili (`closest`, distanza di modifica) per proporre un "Intendevi…?".
+  Con un errore non c'è nessuna bozza nuova. `describeChanges` confronta la bozza prima e dopo e produce l'elenco
+  leggibile (nuovi, modificati con le property cambiate, tolti). Le chiavi cambiate finiscono in `touched`, così
+  l'anteprima della sincronizzazione le invia.
+- **Anonimizzazione.** La classe `Anonymizer` sostituisce host, IP, email e valori dei parametri con `HOST_n`,
+  `IP_n`, `EMAIL_n`, `VALUE_n`, sempre uguali per lo stesso valore; la tabella sta in `draft.ai.anon` e
+  `importAi` rimette i valori veri. Nel pacchetto di debug di Highway `maskSample` maschera i contenuti mantenendo la
+  forma (lettere → `x`/`X`, cifre → `9`): questo non è reversibile.
+- **Richieste pronte.** `buildPrompt(kind, doc, richiesta)` mette insieme la richiesta, le istruzioni per la risposta
+  (un solo blocco di codice json con il documento intero) e il documento. `document`, `review` e `optimize` chiedono
+  un testo: `promptExpectsJson` lo dice all'interfaccia.
+- **Life e Highway.** `lifePrompt` esporta solo il processor scelto, con l'esempio, l'atteso e suggerimenti per tipo;
+  `lifeAnswer` accetta anche solo `{"properties": …}`, lo fonde con l'esportazione attuale e lo passa da
+  `importAi`. `debugPack` mette insieme processor, campioni, uscite, bulletin e controlli falliti di un test.
+
+`test:ai` (integrazione) prova il giro completo su tutti i flussi di prova di NiFi: import, esportazione, import della
+risposta senza modifiche, con e senza anonimizzazione; la bozza e il piano devono restare identici.
+
 ## 5. Interfaccia
 
 - `App.tsx` tiene la bozza (`useState`), il piano (`useMemo(compile)`) e il catalogo; salva la bozza a ogni modifica.
@@ -309,7 +358,8 @@ Il codice è scritto in italiano e l'interfaccia nasce in italiano. L'inglese è
   `MutationObserver` ritraduce quello che Preact riscrive. Un elemento che contiene solo testo spezzato in più nodi
   (JSX con valori in mezzo) viene tradotto come frase intera. Ricorda l'originale di ogni nodo, così tornare
   all'italiano non richiede di ridisegnare niente.
-- Non tocca quello che è dato e non interfaccia: `textarea`, `code`, `pre`, `.mono`, `[data-no-tr]`.
+- Non tocca quello che è dato e non interfaccia: `textarea`, `code`, `pre`, `.mono`, `[data-no-tr]`. Delle
+  `textarea` traduce però `placeholder` e `title`, che sono testi di StraNiFi.
 - `window.confirm`, `alert` e `prompt` del content script passano da `trLines` (riga per riga); il nome dei due
   bottoni nella barra di NiFi (tooltip e `aria-label`) segue la lingua: "Autostrade" diventa "Highway".
 - Le descrizioni delle funzioni dell'Expression Language sono già bilingui nel catalogo (`el-functions.ts`) e stanno
@@ -317,7 +367,7 @@ Il codice è scritto in italiano e l'interfaccia nasce in italiano. L'inglese è
 - Il CSS non contiene testi da leggere (un `content:` in italiano non si potrebbe tradurre): tutto il testo sta nel DOM.
 - I nomi predefiniti che finiscono su NiFi (`Nuovo flusso`, il gestore `Errori`) vengono creati nella lingua scelta.
 
-Per aggiungere una frase: scriverla in italiano nel componente e aggiungere la coppia in `en-6.ts` (o nel file della
+Per aggiungere una frase: scriverla in italiano nel componente e aggiungere la coppia in `en-7.ts` (o nel file della
 sua parte). Attenzione alle frasi composte da JSX con valori in mezzo (`{n} su {m} riusciti.`): nel DOM sono più nodi
 di testo, e se l'elemento contiene solo testo serve la frase intera con i segnaposto. `npm run test:i18n` apre
 l'interfaccia in inglese e segnala i testi visibili che sembrano ancora italiani.

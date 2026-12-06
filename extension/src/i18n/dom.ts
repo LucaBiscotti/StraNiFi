@@ -83,7 +83,11 @@ function walk(node: Node) {
   if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
   if (node.nodeType === Node.ELEMENT_NODE) {
     const el = node as Element;
-    if (el.matches(SKIP)) return;
+    if (el.matches(SKIP)) {
+      // Il testo di un campo è di chi scrive, ma il suggerimento (placeholder) e il title sono nostri.
+      if (el.matches('textarea') && !skipped(el.parentElement)) for (const a of ATTRS) if (el.hasAttribute(a)) doAttr(el, a);
+      return;
+    }
     for (const a of ATTRS) if (el.hasAttribute(a)) doAttr(el, a);
   }
   for (const c of Array.from(node.childNodes)) walk(c);

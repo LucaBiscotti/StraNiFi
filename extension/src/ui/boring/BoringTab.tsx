@@ -25,6 +25,7 @@ interface Props {
   adapter: UiAdapter;
   info: NiFiInfo;
   onBack: () => void;
+  onNext?: () => void;
 }
 
 type Tab = 'services' | 'params' | 'avro' | 'queues' | 'controller';
@@ -38,7 +39,7 @@ interface Remote {
   conns: Map<string, SnapConnection>;
 }
 
-export function BoringTab({ draft, plan, update, catalog, api, adapter, info, onBack }: Props) {
+export function BoringTab({ draft, plan, update, catalog, api, adapter, info, onBack, onNext }: Props) {
   const [tab, setTab] = useState<Tab>('services');
   const [selected, setSelected] = useState<string | undefined>();
   const [remote, setRemote] = useState<Remote>({ loading: true, boring: { services: [] }, conns: new Map() });
@@ -150,6 +151,11 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
           disabled={!plan.components.length}
           onDone={load}
         />
+        {onNext && (
+          <button class="btn" onClick={onNext}>
+            nifAI →
+          </button>
+        )}
       </div>
     </>
   );

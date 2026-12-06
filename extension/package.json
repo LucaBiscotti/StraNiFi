@@ -18,7 +18,9 @@
     "test:e2e2": "node build.mjs && node test/e2e/ui2.e2e.ts",
     "test:i18n": "npm run build && node test/e2e/i18n.e2e.ts",
     "test:editors": "node build.mjs && node test/e2e/editors.e2e.ts",
-    "test:firefox": "node build.mjs && node test/e2e/firefox.e2e.ts"
+    "test:firefox": "node build.mjs && node test/e2e/firefox.e2e.ts",
+    "test:ai": "node test/integration/ai.int.ts",
+    "test:nifai": "node build.mjs && node test/e2e/nifai.e2e.ts"
   },
   "license": "UNLICENSED",
   "dependencies": {

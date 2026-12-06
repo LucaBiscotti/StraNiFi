@@ -1,6 +1,9 @@
 // Risultati di un test: controlli, poi per ogni uscita i flowfile con attributi evidenziati e contenuto.
 
 import { useState } from 'preact/hooks';
+import { debugPack } from '../../model/ai-prompts.ts';
+import type { Catalog } from '../../nifi/catalog.ts';
+import { copyText } from '../nifai/NifaiTab.tsx';
 import {
   attrDiff,
   checkAttr,
@@ -9,7 +12,9 @@ import {
   SAMPLE_ATTR,
   type CapturedFlowFile,
   type ExitResult,
+  type HwNode,
   type HwTest,
+  type Outcome,
   type RunResult,
   type Sample,
 } from '../../model/highway.ts';
@@ -164,11 +169,67 @@ function ExitBlock({ ex, test, samples, onUseAsSample }: { ex: ExitResult; test:
   );
 }
 
-export function Results({ result, test, onUseAsSample, onRemoveKept }: {
+/** "Perché fallisce?": tutto quello che serve a un assistente AI, da copiare. */
+function AiDebug({ start, catalog, test, result, outcomes, flow }: {
+  start: HwNode;
+  catalog?: Catalog | null;
+  test: HwTest;
+  result: RunResult;
+  outcomes: Outcome[];
+  flow?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [expected, setExpected] = useState('');
+  const [anonymize, setAnonymize] = useState(false);
+  const [note, setNote] = useState('');
+  const copy = () => {
+    const descs = start.type ? catalog?.processor({ type: start.type, bundle: start.bundle })?.propertyDescriptors : undefined;
+    const text = debugPack({ node: start, descs, test, result, outcomes, expected, anonymize, flow });
+    copyText(text).then(
+      () => setNote('Copiato: incollalo nella chat del tuo assistente AI.'),
+      () => setNote('Non riesco a copiare negli appunti.'),
+    );
+  };
+  return (
+    <div class="ai-debug">
+      <h3 class="toggle" onClick={() => setOpen(!open)}>
+        {open ? '▾' : '▸'} Chiedi all'AI perché non va
+      </h3>
+      {open && (
+        <>
+          <p class="muted">
+            Processor (in formato compatto), flowfile in ingresso, uscite, messaggi di errore e controlli non rispettati, in un
+            testo da incollare nella chat del tuo assistente AI.
+          </p>
+          <label class="field">
+            <span>Cosa ti aspettavi (facoltativo)</span>
+            <textarea rows={2} value={expected} placeholder="es. il campo data dovrebbe uscire come 2024-01-31" onInput={(e) => setExpected((e.target as HTMLTextAreaElement).value)} />
+          </label>
+          <label class="check">
+            <input type="checkbox" checked={anonymize} onChange={() => setAnonymize(!anonymize)} />
+            Anonimizza contenuti, attributi e host (resta la forma dei dati, non i valori)
+          </label>
+          <div class="row">
+            <button class="btn primary" onClick={copy}>
+              Copia per l'AI
+            </button>
+            {note && <span class="muted">{note}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function Results({ result, test, onUseAsSample, onRemoveKept, start, catalog, flow }: {
   result?: RunResult;
   test: HwTest;
   onUseAsSample: (s: Sample) => void;
   onRemoveKept: (id: string) => void;
+  /** Processor provato (o primo del tratto): per il pacchetto da dare all'AI. */
+  start?: HwNode;
+  catalog?: Catalog | null;
+  flow?: boolean;
 }) {
   if (!result) return <div class="hint">Esegui il test per vedere qui i flowfile in uscita.</div>;
   const outcomes = result.error ? [] : evaluate(test.expect, result, test);
@@ -187,6 +248,7 @@ export function Results({ result, test, onUseAsSample, onRemoveKept }: {
         </div>
       )}
       {result.error && <div class="error">{result.error}</div>}
+      {start && <AiDebug start={start} catalog={catalog} test={test} result={result} outcomes={outcomes} flow={flow} />}
       {outcomes.length > 0 && (
         <ul class="outcomes">
           {outcomes.map((o, i) => (

@@ -84,24 +84,26 @@
   - [x] Life: funzioni dell'Expression Language consultabili, cercabili e da inserire nel campo con un clic
   - [x] Life: Custom Text di GenerateFlowFile tra le property principali
 
+- [x] **nifAI**: integrazione con l'AI, pensata prima di tutto per il copia e incolla (anche con chat gratuite, senza abbonamento)
+  - [x] **Formato compatto per AI** (`model/ai-format.ts`, JSON `"format": "stranifi-ai/1"`) derivato da `StructureDraft`: catena, rami, gruppi, regole, gestori, servizi, parametri, variabili, code; niente UUID, posizioni, stili, bundle né property al default
+    - [x] chiavi leggibili, in inglese (`chain`, `next`, `branches`, `handlers`…), property con il nome della UI di NiFi
+    - [x] istruzioni nel documento stesso (`_instructions`, nella lingua dell'interfaccia), così funziona anche con un'AI fuori contesto
+    - [x] id brevi e stabili (`p1`, `g1`, `h1`, `s1`…; `n1` per un servizio che esiste su NiFi ma non nella bozza), mappa id → uid salvata nella bozza (`draft.ai`) e legata a un token; da uid a id NiFi pensano già i `bindings`
+    - [x] Jolt spec (e ogni valore JSON) come oggetto JSON vero; al ritorno, se è lo stesso JSON, resta il testo originale
+    - [x] property e parametri sensibili esportati come `<sensitive>` (accettato anche `<sensibile>`) e mai sovrascritti al rientro
+    - [x] export anche parziale: un process group (con il resto del flusso come contesto in sola lettura) o alcuni processor
+    - [x] risparmio misurato (`npm run test:ai`): sui flussi di prova il formato copiato è dall'80 all'89% più piccolo del JSON di NiFi (49–59% sui flussi minuscoli, dove pesano le istruzioni); tabella in `docs/test.md`
+  - [x] **Import del formato AI** → `StructureDraft` → "Applica modifiche" con anteprima delle differenze
+    - [x] parsing tollerante: blocchi ```` ```json ```` con testo intorno, virgole finali, commenti `//`, `/* */`, `#`
+    - [x] validazione sul catalogo: tipi, property, relationship, valori ammessi e azioni sconosciuti segnalati con suggerimento ("`Record Writr` → `Record Writer`?"); errori = la bozza non cambia, avvisi = si carica
+    - [x] id sconosciuti (altra bozza, altra chat, id riusato per un altro tipo) = componenti nuovi, mai toccare quelli esistenti; id doppi = errore
+    - [x] elenco delle modifiche prima di caricare, "Annulla il caricamento"; solo le property cambiate risultano da applicare
+    - [x] test di andata e ritorno: unitari (`ai-format.test.ts`) e sui flussi veri di 1.x e 2.x (`test/integration/ai.int.ts`: stessa bozza e stesso piano)
+  - [x] **Anonimizza prima di copiare**: host, IP, email e valori di parametri e variabili diventano segnaposto reversibili (`HOST_1`, `VALUE_1`…) rimessi al ritorno; contenuti di esempio e attributi mascherati conservando la forma (lettere → x/X, cifre → 9)
+  - [x] **Pacchetto debug da Autostrade**: "Chiedi all'AI perché non va" con processor in formato compatto, flowfile di input, uscite, errori/bulletin, controlli falliti e output atteso
+  - [x] **AI genera, Life verifica**: in Life "Fatti aiutare dall'AI" (qualsiasi processor: Jolt, regex, JsonPath, EL, script Groovy…) da esempio e atteso; la risposta incollata viene controllata e applicata, e gli editor di Jolt, JsonPath, regex e XPath la provano subito sull'esempio; per gli altri si prova con Autostrade dopo "Applica modifiche"
+  - [x] **Richieste pronte** sullo stesso export: modifica libera, "documenta il flusso", "trova problemi" (code senza back pressure, failure terminate in silenzio, retry infiniti…), "ottimizza", "aggiungi gestione errori"
+
 ## Da fare più avanti
 
-- [ ] **nifAI**: integrazione con l'AI, pensata prima di tutto per il copia e incolla (anche con chat gratuite, senza abbonamento)
-  - [ ] **Formato compatto per AI** (`ai-format.ts`, JSON `"format": "stranifi-ai/1"`) derivato da `StructureDraft`: catena, regole, gestori, servizi, parametri; niente UUID, posizioni, stili, bundle né property al default
-    - [ ] chiavi leggibili (niente abbreviazioni o array posizionali: il risparmio viene da ciò che si toglie, non da come si abbrevia)
-    - [ ] intestazione `_istruzioni` nel file stesso che spiega il formato, così funziona anche con un'AI fuori contesto
-    - [ ] id brevi e stabili (`p1`, `p2`…) separati dal nome; mappa id → UUID NiFi salvata nell'estensione e legata alla bozza (`DraftTarget`)
-    - [ ] Jolt spec (e simili) come oggetto JSON vero, non stringa con escape
-    - [ ] property sensibili esportate come `<sensibile>` e mai sovrascritte al rientro
-    - [ ] export anche parziale (process group o componenti selezionati), per i limiti di contesto delle chat gratuite
-    - [ ] misurare il risparmio di token sul flusso "StraNiFi demo" rispetto al JSON nativo di NiFi
-  - [ ] **Import del formato AI** → `StructureDraft` → "Applica modifiche" con anteprima delle differenze
-    - [ ] parsing tollerante: blocchi ```` ```json ````, virgole finali, commenti
-    - [ ] validazione sul catalogo (`catalog.ts`): tipi e property inesistenti segnalati con suggerimento ("`Record Writr` → `Record Writer`?")
-    - [ ] id sconosciuti (altra istanza o chat senza contesto) = componenti nuovi, mai toccare quelli esistenti
-    - [ ] test di andata e ritorno (export → import = stessa bozza), accanto a `import.test.ts`
-  - [ ] **Anonimizza prima di copiare**: maschera hostname, valori dei parametri e contenuto dei flowfile di esempio (dati PA / GDPR)
-  - [ ] **Pacchetto debug da Highway**: "Copia per AI" con processor in formato compatto, flowfile di input, output, errori/bulletin e output atteso → "perché fallisce?"
-  - [ ] **AI genera, Highway verifica**: in Life, prompt per generare Jolt spec / regex / EL / script Groovy da input di esempio e output atteso; la risposta incollata viene provata subito con Highway
-  - [ ] **Prompt pronti** sullo stesso export: "documenta il flusso", "trova problemi" (code senza back pressure, failure terminate in silenzio, retry infiniti), "ottimizza", "aggiungi gestione errori"
-  - [ ] (opzionale) chiamata diretta con API key propria o Ollama in locale (serve `OLLAMA_ORIGINS`); il copia e incolla resta la modalità base
+- [ ] **nifAI** (opzionale): chiamata diretta con API key propria (SDK ufficiale di Anthropic) o Ollama in locale (serve `OLLAMA_ORIGINS`); il copia e incolla resta la modalità base. Rimandata: serve aggiungere la dipendenza `@anthropic-ai/sdk`, da approvare

@@ -4,7 +4,8 @@ StraNiFi è un'estensione per Chrome, Edge e Firefox (Manifest V3) che si inseri
 NiFi e aggiunge due strumenti alla barra dei componenti:
 
 - **Processor X**: costruisce e modifica i flussi in tre fasi (Structure, Life, Boring stuff), poi li crea o li
-  aggiorna su NiFi mostrando prima l'elenco delle operazioni.
+  aggiorna su NiFi mostrando prima l'elenco delle operazioni. La scheda **nifAI** prepara il flusso per un assistente
+  AI (copia e incolla, nessuna chiamata automatica) e ne carica la risposta nella bozza.
 - **Autostrade** (Highway in inglese): prova un processor o un tratto di flusso con flowfile di esempio, su una copia temporanea, e confronta
   il risultato con l'output atteso.
 
@@ -37,4 +38,4 @@ Stato delle funzioni e lavori futuri: [TODO.md](../TODO.md). Avvio rapido: [READ
 | Permessi del browser | solo `storage`; nessun `host_permissions`, nessun service worker |
 | Dove gira | content script sulle pagine `http(s)://*/nifi/*` |
 | Dati salvati | bozze e test in `chrome.storage.local`, per istanza di NiFi; impostazioni in `chrome.storage.local`; zoom in `localStorage` |
-| Rete | solo verso il NiFi della stessa origine; l'unica pagina esterna è il Jolt playground, aperto solo su richiesta |
+| Rete | solo verso il NiFi della stessa origine; l'unica pagina esterna è il Jolt playground, aperto solo su richiesta; nifAI usa solo gli appunti |

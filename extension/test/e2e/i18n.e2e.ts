@@ -140,6 +140,23 @@ try {
     leftovers.set(step, await italianLeft(page));
   }
 
+  // nifAI: documento aperto, "Only some processors", e una risposta con un errore (messaggi in inglese).
+  await clickText('.step', 'nifAI');
+  await page.waitForSelector($('.nifai'));
+  await clickText('h3.toggle', 'Document');
+  await page.select($('.nifai select'), 'processors');
+  await sleep(300);
+  const answer = await page.$($('.nifai-answer'));
+  await answer!.evaluate((t) => {
+    (t as HTMLTextAreaElement).value = '{"format": "stranifi-ai/1", "flow": {"chain": [{"type": "LogAtribute"}]}}';
+    t.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await clickText('.nifai .btn', 'Check');
+  await page.waitForSelector($('.nifai-check'));
+  assert.match(await page.$eval($('.nifai-check'), (e) => e.textContent ?? ''), /Did you mean "LogAttribute"\?/);
+  await page.screenshot({ path: `${shots}/en-5-nifai.png` });
+  leftovers.set('nifAI', await italianLeft(page));
+
   // Life, un processor alla volta: editor dedicati (tendine comprese) e funzioni dell'Expression Language.
   await clickText('.step', 'Life');
   await sleep(800);
@@ -152,6 +169,7 @@ try {
       await sleep(300);
     }
     await clickText('h3.toggle', 'Expression Language').catch(() => undefined);
+    await clickText('h3.toggle', 'Get help from the AI').catch(() => undefined);
     await sleep(300);
     await page.screenshot({ path: `${shots}/en-life-${i + 1}.png` });
     leftovers.set(`Life ${i + 1} (${kind})`, await italianLeft(page));

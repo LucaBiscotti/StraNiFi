@@ -443,6 +443,9 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
                   <Results
                     result={result}
                     test={test}
+                    start={start}
+                    catalog={catalog}
+                    flow={mode === 'flow'}
                     onUseAsSample={(s) => {
                       update((t) => {
                         t.samples = [...t.samples.filter((x) => x.content || x.attributes.length), s];

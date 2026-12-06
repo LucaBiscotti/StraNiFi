@@ -24,8 +24,8 @@ componenti e connessioni di NiFi. La bozza si salva da sola nel browser (una per
 chiusura della finestra e al ricaricamento della pagina. **Su NiFi non cambia niente finché non confermi** un'anteprima
 (vedi [§1.4](#14-creare-o-applicare-le-modifiche)).
 
-Le tre fasi sono in alto nella finestra: **Structure**, **Life**, **Boring stuff**. Si possono visitare in
-qualsiasi ordine.
+Le fasi sono in alto nella finestra: **Structure**, **Life**, **Boring stuff**, più **nifAI** per farsi aiutare da
+un assistente AI (vedi [§1.8](#18-nifai-farsi-aiutare-da-unai)). Si possono visitare in qualsiasi ordine.
 
 ### 1.1 Structure: la forma del flusso
 
@@ -207,6 +207,14 @@ Type deve essere **json**. Con `scalar`, NiFi manda il flowfile in `failure`: è
 un errore di StraNiFi. L'editor lo imposta da solo quando scegli una lista o un oggetto, e avvisa con **Usa json** se
 il valore è ancora scalar.
 
+**Fatti aiutare dall'AI.** Sotto l'editor c'è un riquadro richiudibile per chiedere a un assistente AI la
+configurazione del processor: scrivi **Cosa deve fare** (es. "rinomina il campo a in b"), ed eventualmente un
+**Esempio in ingresso** e l'**Uscita attesa** (sono già compilati con quelli dell'editor, se ci sono). **Copia richiesta**
+mette negli appunti la domanda, il processor in formato compatto e i suggerimenti per quel tipo (Jolt, RouteOnAttribute,
+UpdateAttribute, …). Incolli la risposta dell'AI in **Risposta dell'AI**, **Controlla** mostra le property che
+cambierebbero e **Applica al processor** le mette nella bozza. Per i processor con un editor dedicato si torna lì,
+con l'esempio già caricato: per il Jolt si vede subito se il risultato è uguale all'atteso.
+
 La prova del Jolt dentro StraNiFi gira nel browser, con un motore che riproduce quello di NiFi (le operazioni
 standard: shift, default, remove, cardinality, modify, sort). Una spec che usa l'Expression Language (`${…}`) si può
 provare solo con **Verifica con NiFi**. Il playground di Jolt invece è un sito esterno: specifica ed esempio gli
@@ -235,6 +243,49 @@ Le cose noiose ma necessarie, in cinque schede:
 - **Livello controller**: i controller service di NiFi che non stanno in un process group (li usano reporting task,
   registry client e regole di analisi). Qui le modifiche vanno **subito** su NiFi, senza bozza né anteprima: crea,
   configura (**Salva su NiFi**), **Attiva** / **Disattiva**, elimina. Servono i permessi di NiFi sul controller.
+
+### 1.8 nifAI: farsi aiutare da un'AI
+
+nifAI prepara il flusso per un assistente AI qualsiasi (ChatGPT, Claude, Gemini, un modello locale…) e rimette la sua
+risposta nella bozza. StraNiFi **non manda niente da solo** a servizi esterni: copi, incolli nella chat che preferisci,
+e incolli la risposta in StraNiFi.
+
+**1. Copia per l'AI.** Il flusso viene scritto in un formato compatto (`stranifi-ai/1`): niente UUID, posizioni o
+valori predefiniti, i processor con id brevi (`p1`, `p2`, …) e i nomi brevi dei tipi. Sul flusso "StraNiFi demo" è
+circa il 90% più corto del JSON di NiFi. Si sceglie:
+
+- **Cosa mandare**: tutto il flusso, un solo process group oppure solo alcuni processor (in questo caso la risposta
+  può cambiare la configurazione di quei processor, non la forma del flusso);
+- **Anonimizza**: host, indirizzi IP, email e valori dei parametri diventano segnaposto (`HOST_1`, `IP_1`,
+  `VALUE_1`, …). StraNiFi si ricorda a cosa corrispondono e li rimette quando incolli la risposta;
+- **Cosa chiedere**: **Modifica** (scrivi tu la richiesta, es. "dopo InvokeHTTP manda gli errori nel gestore
+  Errori"), **Documenta il flusso**, **Trova problemi**, **Ottimizza**, **Aggiungi gestione errori**.
+
+**Copia richiesta e flusso** mette negli appunti la richiesta, le regole del formato per l'AI e il flusso; **Copia solo
+il flusso** solo il documento. Accanto si vedono la lunghezza e una stima dei token; **Documento** mostra cosa viene
+copiato. I valori sensibili (password, token) non escono mai: al loro posto c'è `<sensitive>`.
+
+**2. Incolla la risposta.** Incolla tutta la risposta dell'AI, anche con il testo intorno: StraNiFi cerca il JSON
+(anche in un blocco di codice, con virgole in più o commenti). **Controlla** non cambia ancora niente e mostra:
+
+- gli **errori** da correggere, con un suggerimento quando è un errore di battitura (es. `LogAtribute` → *Intendevi
+  "LogAttribute"?*), anche per azioni, property e relationship; con un errore la bozza non cambia;
+- gli **avvisi** (es. una property che il processor non ha, che diventa una property dinamica; un valore sensibile, che va inserito in NiFi);
+- l'elenco delle **modifiche alla bozza**: processor nuovi, modificati, tolti.
+
+**Carica nella bozza** applica le modifiche; **Annulla il caricamento** torna alla bozza di prima. I processor nuovi
+(senza id o con un id che non c'era) vengono aggiunti, quelli che non compaiono più vengono tolti. Poi si controlla in
+Structure e in Life, e **Applica modifiche** mostra come sempre l'anteprima di cosa cambia su NiFi: niente arriva su
+NiFi senza passare di lì.
+
+Le richieste **Documenta il flusso**, **Trova problemi** e **Ottimizza** chiedono un testo da leggere: non c'è niente da
+incollare indietro (per applicare un suggerimento, si chiede una **Modifica**).
+
+Gli id brevi valgono per la bozza da cui sono stati copiati: una risposta preparata su un'altra bozza viene trattata
+come un flusso nuovo (i processor vengono aggiunti, non sostituiti), e StraNiFi lo segnala tra gli avvisi.
+
+Oltre alla scheda nifAI, l'AI si può chiamare in aiuto anche da **Life** su un singolo processor (vedi
+[§1.6](#16-life-property-e-scheduling)) e da **Autostrade** quando un test non va (vedi [§2.3](#23-risultati)).
 
 ## 2. Autostrade (Highway)
 
@@ -305,6 +356,12 @@ Si vedono anche i messaggi dei processor (bulletin).
   gruppo di test** nei risultati lo toglie. Se ne restano da prove precedenti, un avviso in alto lo dice con il
   pulsante **Rimuovi**.
 
+**Chiedi all'AI perché non va.** In fondo ai risultati, un riquadro richiudibile prepara un testo per un assistente
+AI con il processor (in formato compatto), i flowfile in ingresso, quello che è uscito, i messaggi di errore e i
+controlli non rispettati. In **Cosa ti aspettavi** si può aggiungere cosa doveva succedere. Con **Anonimizza**
+contenuti e attributi mantengono la forma ma non i valori (lettere → `x`, cifre → `9`) e gli host diventano segnaposto.
+**Copia per l'AI** lo mette negli appunti, da incollare nella chat.
+
 I test (esempi, attese, percorso) restano salvati nel browser per processor e per process group.
 
 ### 2.4 SUITE: tutti i test insieme
@@ -328,6 +385,12 @@ nella bozza dentro il browser (vedi [sicurezza.md](sicurezza.md)): meglio usare 
 **Funziona con NiFi 2.x?** Sì. Creazione, modifica, Autostrade e integrazione con la pagina (pulsanti nella barra,
 selezione sul canvas, aggiornamento e centratura) sono provati sulla 2.13.0, come sulla 1.28.1. Le differenze sono di
 NiFi: la 2.x non ha il variable registry.
+
+**nifAI manda il mio flusso a qualche servizio?** No. StraNiFi copia il testo negli appunti e basta: sei tu a
+incollarlo dove vuoi. I valori sensibili non vengono mai copiati; con **Anonimizza** spariscono anche host, IP, email
+e valori dei parametri, ma restano i nomi di processor, property, attributi e flussi (vedi
+[sicurezza.md](sicurezza.md)). Prima di incollare il flusso in un servizio esterno, verifica che sia consentito dalle
+regole della tua organizzazione.
 
 **Funziona su Firefox?** Sì, da Firefox 128 (vedi il [README](../README.md) per caricarla). Il comportamento è lo
 stesso di Chrome ed Edge.

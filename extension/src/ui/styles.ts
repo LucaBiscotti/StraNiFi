@@ -287,6 +287,24 @@ code { background: #eef2f4; padding: 0 4px; border-radius: 2px; font-size: 12px;
 .prop-name .mod { color: #b07d00; font-weight: 400; }
 .el-help { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 4px; }
 .el-help .el-note { margin: 6px 0; }
+.ai-assist { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 4px; }
+.ai-assist textarea, .ai-debug textarea { width: 100%; box-sizing: border-box; }
+.ai-io { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ai-assist .row, .ai-debug .row { margin-bottom: 10px; flex-wrap: wrap; }
+.ai-debug { border: 1px solid var(--line); border-radius: 4px; padding: 2px 12px 4px; margin-bottom: 12px; background: #fafbfb; }
+.ai-debug h3 { margin: 8px 0; }
+.nifai { flex: 1; min-height: 0; display: flex; gap: 20px; padding: 16px; overflow: auto; }
+.nifai-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.nifai-col > h3 { margin-top: 0; }
+.nifai-col .row { flex-wrap: wrap; margin-bottom: 8px; }
+.nifai-pick { max-height: 160px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; margin-bottom: 10px; }
+.nifai-pick .check { margin: 2px 0; }
+.nifai-request, .nifai-answer { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.nifai-answer { min-height: 220px; font-size: 12px; }
+.nifai-doc { max-height: 340px; overflow: auto; background: #f7f9fa; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; font-size: 11px; margin: 0; white-space: pre; }
+.nifai-note { margin: 4px 0 8px; }
+.nifai-check ul { margin: 4px 0 0; padding-left: 18px; }
+.nifai-changes li { margin: 2px 0; }
 .el-cat { margin-top: 8px; }
 .el-cat-head { cursor: pointer; user-select: none; font-weight: 500; color: var(--teal); padding: 3px 0; }
 .el-fn { display: flex; gap: 6px; align-items: flex-start; padding: 6px 0 6px 14px; border-bottom: 1px solid #eef1f3; }

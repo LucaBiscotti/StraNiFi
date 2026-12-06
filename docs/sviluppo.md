@@ -93,7 +93,7 @@ Dopo ogni build: ↻ sulla scheda dell'estensione e ricarica della pagina di NiF
 
 - **Lingua**: interfaccia, commenti e documentazione in italiano. Nomi di tipi e funzioni in inglese. L'inglese
   dell'interfaccia è un dizionario: un testo nuovo si scrive in italiano nel componente e si aggiunge la coppia
-  `[italiano, inglese]` in `src/i18n/en-6.ts` (con `{0}`, `{1}` per le parti variabili). Per testi che non devono
+  `[italiano, inglese]` in `src/i18n/en-7.ts` (con `{0}`, `{1}` per le parti variabili). Per testi che non devono
   essere tradotti (dati, nomi) basta `data-no-tr` sull'elemento; `textarea`, `code`, `pre` e `.mono` sono già esclusi.
   Vedi [architettura.md § 6](architettura.md#6-lingua).
 - **Logica fuori dall'interfaccia**: tutto quello che si può testare senza browser va in `src/model/` come funzioni
@@ -135,7 +135,7 @@ Dopo ogni build: ↻ sulla scheda dell'estensione e ricarica della pagina di NiF
 ### Un testo o una schermata nuova, in inglese
 
 1. Scrivere il testo in italiano nel componente, come al solito.
-2. Aggiungere la traduzione in `src/i18n/en-6.ts`. Frasi con valori in mezzo: `['Salvate {0} property in "{1}".',
+2. Aggiungere la traduzione in `src/i18n/en-7.ts`. Frasi con valori in mezzo: `['Salvate {0} property in "{1}".',
    'Saved {0} properties in "{1}".']`. Testi spezzati da `<b>` o `<code>` si traducono pezzo per pezzo.
 3. `npm test` (nessun doppione in conflitto) e `npm run test:i18n -- 9443`, che segnala i testi ancora italiani.
 

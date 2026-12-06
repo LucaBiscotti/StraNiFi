@@ -257,6 +257,15 @@ export interface StructureDraft {
   queues: Queues;
   /** Solo NiFi 1.x: variabili del process group del flusso. */
   variables?: Variables;
+  /** nifAI: id brevi del formato per l'AI (vedi ai-format.ts). */
+  ai?: {
+    /** Lega gli id brevi a questa bozza: un documento con un altro token non tocca i componenti esistenti. */
+    token: string;
+    /** id breve (p1, g1, s1, …) → uid nella bozza. */
+    ids: Record<string, Uid>;
+    /** Segnaposto dell'anonimizzazione (HOST_1, VALUE_1, …) → valore vero, per rimetterli al ritorno. */
+    anon?: Record<string, string>;
+  };
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 10);

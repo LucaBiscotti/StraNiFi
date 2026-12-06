@@ -12,6 +12,7 @@ import { HighwayDialog } from './highway/HighwayDialog.tsx';
 import { X_SVG } from './icons.tsx';
 import { BoringTab } from './boring/BoringTab.tsx';
 import { LifeTab } from './life/LifeTab.tsx';
+import { NifaiTab } from './nifai/NifaiTab.tsx';
 import { StructureTab } from './structure/StructureTab.tsx';
 
 export type DialogKind = 'x' | 'highway';
@@ -63,11 +64,12 @@ export function App(props: AppProps) {
   );
 }
 
-type Step = 'structure' | 'life' | 'boring';
+type Step = 'structure' | 'life' | 'boring' | 'nifai';
 const STEPS: { id: Step; label: string }[] = [
   { id: 'structure', label: 'Structure' },
   { id: 'life', label: 'Life' },
   { id: 'boring', label: 'Boring stuff' },
+  { id: 'nifai', label: 'nifAI' },
 ];
 
 function XDialog({ api, adapter, info, onClose }: AppProps & { onClose: () => void }) {
@@ -151,7 +153,7 @@ function XDialog({ api, adapter, info, onClose }: AppProps & { onClose: () => vo
             onBack={() => setStep('structure')}
             onNext={() => setStep('boring')}
           />
-        ) : (
+        ) : step === 'boring' ? (
           <BoringTab
             draft={draft}
             plan={plan}
@@ -161,6 +163,20 @@ function XDialog({ api, adapter, info, onClose }: AppProps & { onClose: () => vo
             adapter={adapter}
             info={info}
             onBack={() => setStep('life')}
+            onNext={() => setStep('nifai')}
+          />
+        ) : (
+          <NifaiTab
+            draft={draft}
+            plan={plan}
+            update={update}
+            replace={replace}
+            catalog={catalog}
+            api={api}
+            adapter={adapter}
+            info={info}
+            onBack={() => setStep('boring')}
+            onStructure={() => setStep('structure')}
           />
         )}
       </div>

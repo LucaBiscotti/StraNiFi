@@ -13,6 +13,7 @@ import { shortType } from '../../nifi/types.ts';
 import { SyncBar } from '../SyncBar.tsx';
 import { JoltEditor, JsonPathEditor, RegexEditor, RouteEditor, UpdateEditor, XPathEditor } from './editors.tsx';
 import { PropertyForm, type EditNode } from './fields.tsx';
+import { AiAssist } from './AiAssist.tsx';
 import { ElHelp, textFieldOf, type TextField } from './ElHelp.tsx';
 import { MiniMap } from './MiniMap.tsx';
 import { SchedulingForm } from './SchedulingForm.tsx';
@@ -204,6 +205,9 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
               <PropertyForm node={node} def={def} edit={edit} dynamicElsewhere={special && def && special !== 'jolt' ? SPECIAL_LABEL[special] : undefined} />
             )}
             {tab !== 'sched' && usesEL && <ElHelp field={() => lastField.current} />}
+            {tab !== 'sched' && (
+              <AiAssist draft={draft} node={node} catalog={catalog} update={update} special={def ? special : undefined} onApplied={() => special && def && setTab('special')} />
+            )}
           </div>
         </div>
         <div class="life-side">

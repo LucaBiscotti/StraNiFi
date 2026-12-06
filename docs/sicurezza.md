@@ -11,7 +11,8 @@ un'organizzazione. I riferimenti al codice sono relativi a `extension/`.
 - Dal browser chiede **solo** il permesso `storage`. Non ha `host_permissions`, service worker, pagine in background
   o codice scaricato da internet.
 - Parla **solo** con `/nifi-api` dell'origine in cui è aperta. L'unica pagina esterna è il Jolt playground, che si
-  apre solo quando l'utente lo chiede (vedi [3.3](#33-dati-che-escono-dal-browser)).
+  apre solo quando l'utente lo chiede (vedi [3.3](#33-dati-che-escono-dal-browser)). nifAI non chiama nessun
+  servizio di AI: copia testo negli appunti, ed è l'utente a incollarlo dove vuole.
 - Nessuna modifica a un flusso parte senza un'**anteprima confermata**. La sincronizzazione tocca solo i componenti
   legati alla bozza, si blocca su processor in esecuzione e code piene, e non riscrive mai le property sensibili.
   L'unica eccezione voluta sono i servizi **a livello di controller** (Boring stuff → Livello controller): lì ogni
@@ -117,6 +118,24 @@ al profilo. Si cancella disinstallando l'estensione; "Svuota" / "Nuova bozza" so
   input di esempio e output atteso codificati nel frammento dell'URL (`#s=…`). L'`iframe` è di un'altra origine:
   non può leggere la pagina di NiFi né lo shadow DOM dell'estensione. Il frammento non viene mandato al server dal browser, ma è letto dagli script di quella pagina e
   resta nella cronologia. Non usare dati reali come input di esempio nel playground.
+- **nifAI** (scheda nifAI, "Fatti aiutare dall'AI" in Life, "Chiedi all'AI perché non va" in Autostrade): StraNiFi
+  non manda niente a nessun servizio. Il flusso (o il processor, o il pacchetto di debug) viene scritto negli
+  **appunti** del sistema (`navigator.clipboard.writeText`, con ripiego su `document.execCommand('copy')`) e da lì
+  è l'utente a incollarlo nella chat che sceglie. La risposta torna incollata a mano e passa dal controllo
+  (`importAi`) e poi, per arrivare a NiFi, dall'anteprima di "Applica modifiche". Cosa esce:
+  - i valori **sensibili** non escono mai: al loro posto c'è `<sensitive>`, e un `<sensitive>` nella risposta non
+    sovrascrive il valore della bozza;
+  - restano **in chiaro** i nomi di flussi, process group, processor, gestori, servizi e parametri, i nomi degli
+    attributi e tutte le property non sensibili (query SQL, URL, percorsi, spec Jolt…);
+  - con **Anonimizza** host, indirizzi IP, email e valori dei parametri diventano segnaposto (`HOST_1`, `IP_1`,
+    `EMAIL_1`, `VALUE_1`). La tabella dei segnaposto resta solo nella bozza salvata nel browser (`draft.ai.anon`) e
+    serve a rimettere i valori veri nella risposta. Il riconoscimento è per forma (nomi di host con un dominio, IPv4,
+    email): un dato riservato scritto in un'altra forma (un nome di tabella, un codice cliente in una query) non
+    viene riconosciuto;
+  - il **pacchetto di debug** di Autostrade contiene anche i flowfile di esempio, quelli in uscita e i bulletin. Con
+    **Anonimizza** contenuti e attributi mantengono solo la forma (lettere → `x`, cifre → `9`), non i valori: non è
+    reversibile e si perde il significato dei dati, ma la struttura resta leggibile;
+  - gli appunti sono del sistema: altre applicazioni possono leggerli finché il testo resta lì.
 - Nessuna telemetria, nessun log remoto.
 
 ## 4. Protezioni sui flussi (Processor X)
@@ -191,13 +210,14 @@ sviluppo o di collaudo, oppure escludere quei processor dal tratto (FLOW → "Es
 | # | Rischio | Gravità | Mitigazione oggi | Raccomandazione |
 | --- | --- | --- | --- | --- |
 | R1 | Valori sensibili scritti in StraNiFi restano in chiaro in `chrome.storage.local` anche dopo l'applicazione. | Media | Quelli letti da NiFi sono sempre mascherati. | Dopo una sincronizzazione riuscita sostituire i valori sensibili applicati con la maschera. Nel frattempo, impostare i segreti direttamente in NiFi o tramite parametri sensibili creati in NiFi. |
-| R2 | Campioni di Highway presi da code vere (dati personali, dati della PA) salvati nel test. | Media | La coda non viene modificata; i campioni si possono cancellare dal test. | Anonimizzazione dei campioni prima del salvataggio (prevista nel TODO per nifAI); per ora usare dati di prova. |
+| R2 | Campioni di Highway presi da code vere (dati personali, dati della PA) salvati nel test. | Media | La coda non viene modificata; i campioni si possono cancellare dal test. | Anonimizzazione dei campioni prima del salvataggio (oggi c'è solo per il pacchetto di debug di nifAI); per ora usare dati di prova. |
 | R3 | Highway esegue scritture e letture reali; il riconoscimento dei processor a rischio è per nome. | Alta in produzione | Avviso e conferma; esclusione dei nodi dal tratto. | Usare Highway in sviluppo o collaudo; escludere i processor esterni; in futuro, opzione per disattivare i processor a rischio nella copia. |
 | R4 | `matches` su qualsiasi host con `/nifi/`. | Bassa | Su pagine che non sono NiFi si ferma dopo una richiesta. | Nelle installazioni aziendali restringere i `matches` agli host di NiFi. |
 | R5 | Porte dei NiFi di sviluppo pubblicate su tutte le interfacce. | Bassa (solo sviluppo) | Credenziali obbligatorie. | Pubblicarle su `127.0.0.1` in `compose.yml`. |
 | R6 | Jolt playground esterno: spec e input di esempio vanno a una pagina di terzi. | Bassa | Si apre solo su richiesta; i dati sono nel frammento dell'URL. La prova dentro StraNiFi (locale) o con NiFi rende il playground superfluo. | Non usare dati reali nel playground. |
 | R9 | I servizi a livello di controller si modificano senza anteprima. | Bassa | Pulsanti espliciti, conferma per l'eliminazione, permessi di NiFi sul controller. | Dare i permessi sul controller solo a chi amministra NiFi. |
 | R10 | Codice scritto in gran parte da un'AI (progetto vibecodato), senza revisione umana riga per riga. | Media | Test unitari, d'integrazione su NiFi 1.x e 2.x ed e2e in Chrome e Firefox. | Revisione del codice prima di un'adozione in produzione; provarlo prima su istanze di sviluppo. |
+| R11 | nifAI: flusso, esempi e messaggi di errore incollati in un assistente AI esterno. | Media | Niente parte da solo; i valori sensibili non escono mai; anonimizzazione facoltativa di host, IP, email, valori dei parametri e (in Autostrade) dei campioni. | Usare un assistente AI approvato dall'organizzazione (o un modello locale); attivare **Anonimizza** con flussi reali; controllare il testo (**Documento**) prima di incollarlo. |
 | R7 | Una modifica interrotta a metà lascia il flusso in uno stato intermedio. | Bassa | Messaggio esplicito; riapplicando si completano le operazioni mancanti. | Applicare con i processor del gruppo fermi. |
 | R8 | Valori degli attributi dei campioni interpretati come Expression Language. | Bassa | Il contenuto è protetto. | Opzione per neutralizzare anche gli attributi. |
 
