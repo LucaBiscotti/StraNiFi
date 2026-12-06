@@ -252,7 +252,7 @@ risposta nella bozza. Non serve nessun abbonamento in più: si usa l'AI che si h
 arrivare la richiesta all'AI (vedi [più sotto](#senza-copia-e-incolla)):
 
 - **copia e incolla**, con qualsiasi chat (anche quella approvata dalla tua azienda);
-- **Apri in Claude** / **Apri in ChatGPT**, che aprono la chat con la richiesta già scritta, con il tuo account;
+- **Apri in Claude** / **Apri in ChatGPT** / **Apri in Gemini**, che aprono la chat con la richiesta già scritta, con il tuo account;
 - un **modello collegato** nelle impostazioni (Ollama, LM Studio o un servizio interno), che risponde da solo.
 
 Senza un modello collegato StraNiFi **non manda niente da solo** a servizi esterni.
@@ -295,7 +295,7 @@ come un flusso nuovo (i processor vengono aggiunti, non sostituiti), e StraNiFi 
 
 Accanto ai pulsanti di copia (nella scheda nifAI, in Life e in Autostrade) ci sono:
 
-- **Apri in Claude ↗** e **Apri in ChatGPT ↗**: copiano la richiesta negli appunti e aprono una chat nuova in una
+- **Apri in Claude ↗**, **Apri in ChatGPT ↗** e **Apri in Gemini ↗**: copiano la richiesta negli appunti e aprono una chat nuova in una
   scheda del browser, con il tuo account e il tuo abbonamento. Se la richiesta non è troppo lunga è già scritta nella
   chat, da controllare e inviare; altrimenti si incolla con **Ctrl+V**. La risposta si incolla poi in StraNiFi come
   sempre.
@@ -426,7 +426,7 @@ selezione sul canvas, aggiornamento e centratura) sono provati sulla 2.13.0, com
 NiFi: la 2.x non ha il variable registry.
 
 **nifAI manda il mio flusso a qualche servizio?** Solo se lo chiedi tu. Con il copia e incolla StraNiFi copia il testo
-negli appunti e basta: sei tu a incollarlo dove vuoi. **Apri in Claude/ChatGPT** apre la chat con la richiesta
+negli appunti e basta: sei tu a incollarlo dove vuoi. **Apri in Claude/ChatGPT/Gemini** apre la chat con la richiesta
 nell'indirizzo della pagina (che resta nella cronologia del browser). Con un modello collegato la richiesta va solo a
 quel servizio, e solo quando premi **Invia a…**. I valori sensibili non vengono mai copiati; con **Anonimizza** spariscono anche host, IP, email
 e valori dei parametri, ma restano i nomi di processor, property, attributi e flussi (vedi

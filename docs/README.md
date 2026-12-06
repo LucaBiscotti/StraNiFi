@@ -5,7 +5,7 @@ NiFi e aggiunge due strumenti alla barra dei componenti:
 
 - **Processor X**: costruisce e modifica i flussi in tre fasi (Structure, Life, Boring stuff), poi li crea o li
   aggiorna su NiFi mostrando prima l'elenco delle operazioni. La scheda **nifAI** prepara il flusso per un assistente
-  AI (copia e incolla, chat di Claude o ChatGPT aperta con la richiesta, oppure un modello locale o aziendale
+  AI (copia e incolla, chat di Claude, ChatGPT o Gemini aperta con la richiesta, oppure un modello locale o aziendale
   collegato) e ne carica la risposta nella bozza.
 - **Autostrade** (Highway in inglese): prova un processor o un tratto di flusso con flowfile di esempio, su una copia temporanea, e confronta
   il risultato con l'output atteso.
@@ -39,4 +39,4 @@ Stato delle funzioni e lavori futuri: [TODO.md](../TODO.md). Avvio rapido: [READ
 | Permessi del browser | solo `storage`; nessun `host_permissions`, nessun service worker |
 | Dove gira | content script sulle pagine `http(s)://*/nifi/*` |
 | Dati salvati | bozze e test in `chrome.storage.local`, per istanza di NiFi; impostazioni in `chrome.storage.local`; zoom in `localStorage` |
-| Rete | solo verso il NiFi della stessa origine; l'unica pagina esterna è il Jolt playground, aperto solo su richiesta; nifAI: appunti, oppure su richiesta la chat di Claude/ChatGPT o il modello AI collegato nelle impostazioni |
+| Rete | solo verso il NiFi della stessa origine; l'unica pagina esterna è il Jolt playground, aperto solo su richiesta; nifAI: appunti, oppure su richiesta la chat di Claude/ChatGPT/Gemini o il modello AI collegato nelle impostazioni |

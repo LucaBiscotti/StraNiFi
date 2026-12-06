@@ -13,7 +13,7 @@ un'organizzazione. I riferimenti al codice sono relativi a `extension/`.
 - Parla **solo** con `/nifi-api` dell'origine in cui è aperta, più due eccezioni che partono solo su richiesta
   dell'utente (vedi [3.3](#33-dati-che-escono-dal-browser)): il Jolt playground e nifAI. nifAI per impostazione
   predefinita copia testo negli appunti; manda richieste a un servizio AI solo se l'utente ne collega uno nelle
-  impostazioni e preme **Invia a…**, o apre la chat di Claude o ChatGPT con **Apri in…**.
+  impostazioni e preme **Invia a…**, o apre la chat di Claude, ChatGPT o Gemini con **Apri in…**.
 - Nessuna modifica a un flusso parte senza un'**anteprima confermata**. La sincronizzazione tocca solo i componenti
   legati alla bozza, si blocca su processor in esecuzione e code piene, e non riscrive mai le property sensibili.
   L'unica eccezione voluta sono i servizi **a livello di controller** (Boring stuff → Livello controller): lì ogni
@@ -123,8 +123,9 @@ al profilo. Si cancella disinstallando l'estensione; "Svuota" / "Nuova bozza" so
   (il flusso, il processor o il pacchetto di debug) esce in tre modi, tutti su richiesta esplicita:
   - **copia**: negli **appunti** del sistema (`navigator.clipboard.writeText`, con ripiego su
     `document.execCommand('copy')`); da lì è l'utente a incollarlo nella chat che sceglie;
-  - **Apri in Claude / ChatGPT**: copia e apre `https://claude.ai/new?q=…` o `https://chatgpt.com/?q=…` in una
-    scheda nuova (`window.open` con `noopener`), con il testo nell'indirizzo se non supera 8000 caratteri. Il testo
+  - **Apri in Claude / ChatGPT / Gemini**: copia e apre `https://claude.ai/new?q=…`, `https://chatgpt.com/?q=…` o
+    `https://gemini.google.com/?q=…` in una scheda nuova (`window.open` con `noopener`), con il testo nell'indirizzo
+    se non supera 8000 caratteri. Il testo
     arriva al server di quel servizio (come se lo si incollasse) e **resta nella cronologia** del browser;
   - **modello collegato** (`model/ai-connect.ts`): una `POST /v1/chat/completions` (formato OpenAI) all'indirizzo
     scritto nelle impostazioni, con la chiave in `Authorization: Bearer` solo se è stata indicata. La richiesta parte
@@ -229,7 +230,7 @@ sviluppo o di collaudo, oppure escludere quei processor dal tratto (FLOW → "Es
 | R6 | Jolt playground esterno: spec e input di esempio vanno a una pagina di terzi. | Bassa | Si apre solo su richiesta; i dati sono nel frammento dell'URL. La prova dentro StraNiFi (locale) o con NiFi rende il playground superfluo. | Non usare dati reali nel playground. |
 | R9 | I servizi a livello di controller si modificano senza anteprima. | Bassa | Pulsanti espliciti, conferma per l'eliminazione, permessi di NiFi sul controller. | Dare i permessi sul controller solo a chi amministra NiFi. |
 | R10 | Codice scritto in gran parte da un'AI (progetto vibecodato), senza revisione umana riga per riga. | Media | Test unitari, d'integrazione su NiFi 1.x e 2.x ed e2e in Chrome e Firefox. | Revisione del codice prima di un'adozione in produzione; provarlo prima su istanze di sviluppo. |
-| R11 | nifAI: flusso, esempi e messaggi di errore mandati a un assistente AI (incollati, aperti in Claude/ChatGPT o inviati al modello collegato). | Media | Niente parte senza un clic; i valori sensibili non escono mai; anonimizzazione facoltativa di host, IP, email, valori dei parametri e (in Autostrade) dei campioni. | Usare un assistente AI approvato dall'organizzazione o un modello locale / del team; attivare **Anonimizza** con flussi reali; controllare il testo (**Documento**) prima di mandarlo. |
+| R11 | nifAI: flusso, esempi e messaggi di errore mandati a un assistente AI (incollati, aperti in Claude/ChatGPT/Gemini o inviati al modello collegato). | Media | Niente parte senza un clic; i valori sensibili non escono mai; anonimizzazione facoltativa di host, IP, email, valori dei parametri e (in Autostrade) dei campioni. | Usare un assistente AI approvato dall'organizzazione o un modello locale / del team; attivare **Anonimizza** con flussi reali; controllare il testo (**Documento**) prima di mandarlo. |
 | R12 | La chiave del modello collegato è salvata in chiaro in `chrome.storage.local`. | Bassa | Serve solo per servizi interni che la chiedono; Ollama e LM Studio non la usano. | Usare chiavi personali e revocabili, con i soli permessi di chiamare il modello. |
 | R7 | Una modifica interrotta a metà lascia il flusso in uno stato intermedio. | Bassa | Messaggio esplicito; riapplicando si completano le operazioni mancanti. | Applicare con i processor del gruppo fermi. |
 | R8 | Valori degli attributi dei campioni interpretati come Expression Language. | Bassa | Il contenuto è protetto. | Opzione per neutralizzare anche gli attributi. |

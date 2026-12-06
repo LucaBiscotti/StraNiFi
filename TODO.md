@@ -104,7 +104,7 @@
   - [x] **AI genera, Life verifica**: in Life "Fatti aiutare dall'AI" (qualsiasi processor: Jolt, regex, JsonPath, EL, script Groovy…) da esempio e atteso; la risposta incollata viene controllata e applicata, e gli editor di Jolt, JsonPath, regex e XPath la provano subito sull'esempio; per gli altri si prova con Autostrade dopo "Applica modifiche"
   - [x] **Richieste pronte** sullo stesso export: modifica libera, "documenta il flusso", "trova problemi" (code senza back pressure, failure terminate in silenzio, retry infiniti…), "ottimizza", "aggiungi gestione errori"
   - [x] **Senza copia e incolla, senza costi in più** (deciso il 2026-12-06: usato da più colleghi, niente che costi oltre gli abbonamenti che ci sono già; esclusa l'API a pagamento di Anthropic e di OpenAI)
-    - [x] "Apri in Claude ↗" / "Apri in ChatGPT ↗": chat nuova con il proprio account e la richiesta già scritta (nell'indirizzo, fino a 8000 caratteri; oltre si incolla dagli appunti)
+    - [x] "Apri in Claude ↗" / "Apri in ChatGPT ↗" / "Apri in Gemini ↗": chat nuova con il proprio account e la richiesta già scritta (nell'indirizzo, fino a 8000 caratteri; oltre si incolla dagli appunti)
     - [x] modello collegato nelle impostazioni (`model/ai-connect.ts`): qualsiasi API compatibile con OpenAI, cioè Ollama o LM Studio sul PC, un Ollama condiviso dal team o un servizio interno già pagato; "Prova la connessione" con elenco dei modelli; "Invia a …" con attesa, "Interrompi" e risposta controllata da sola; nessuna libreria in più né permessi del browser in più
     - [x] errori spiegati: servizio spento o CORS (`OLLAMA_ORIGINS`), http da una pagina https, chiave rifiutata, modello mancante, risposta interrotta per lunghezza
 
