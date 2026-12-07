@@ -27,6 +27,7 @@ import {
 import { leftoverGroups, planRun, removeTestGroup, runHighway, TEMP_PREFIX, type Cancel } from '../../model/highway-run.ts';
 import type { NiFiApi } from '../../nifi/api.ts';
 import { loadCatalog, type Catalog } from '../../nifi/catalog.ts';
+import { instancesOf, loadDetails, refsOf } from '../../nifi/catalog-details.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
 import { fetchSnapshot, type Snapshot } from '../../nifi/snapshot.ts';
 import { getSettings, useSettings } from '../../settings.ts';
@@ -184,8 +185,13 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     setLoading(true);
     setLoadError('');
     try {
-      const [cat, groupId] = await Promise.all([loadCatalog(api), adapter.currentGroupId()]);
+      let [cat, groupId] = await Promise.all([loadCatalog(api), adapter.currentGroupId()]);
       const snap = await fetchSnapshot(api, groupId);
+      if (cat.manifestError) {
+        // catalogo di riserva: i dettagli dei tipi si leggono dai processor del gruppo
+        const r = await loadDetails(api, cat, refsOf(snap), async () => groupId, instancesOf(snap));
+        cat = cat.withDetails(r.procs, r.svcs);
+      }
       // I gruppi di test rimasti non fanno parte del flusso.
       const temp = new Set(snap.components.filter((c) => c.kind === 'group' && c.name.startsWith(TEMP_PREFIX)).map((c) => c.id));
       snap.components = snap.components.filter((c) => !temp.has(c.id));

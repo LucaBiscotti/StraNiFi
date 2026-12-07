@@ -40,7 +40,7 @@ richieste vanno a `localhost`: non copiare questa impostazione in codice che par
 
 ## 2. Unit (`npm test`)
 
-`node --test "test/**/*.test.ts"`: 106 test in dieci file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
+`node --test "test/**/*.test.ts"`: 111 test in undici file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
 `src/i18n/`. Nessuna rete, nessun DOM. Il catalogo dei processor è finto (`CatalogLike` con poche relationship per
 tipo).
 
@@ -52,6 +52,7 @@ tipo).
 | `jolt.test.ts` | 20 | Il motore Jolt di StraNiFi sui casi di `jolt-cases.ts` (shift con jolly e riferimenti, default, remove, cardinality, modify, sort, catene di operazioni) ed errori sulle spec non valide. Gli stessi casi passano da NiFi in `test:jolt`. |
 | `i18n.test.ts` | 4 | Traduzione: italiano invariato, frasi esatte con gli spazi intorno, segnaposto (anche con la parte variabile tradotta), nessuna frase con due traduzioni diverse nel dizionario. |
 | `boring.test.ts` | 7 | Schema Avro da JSON/CSV, scelta dell'implementazione di un servizio, collegamento automatico dei servizi anche a catena, riuso di quelli esistenti, parametri (da property a parametro e dove è usato), impostazioni delle code con eccezioni. |
+| `catalog-fallback.test.ts` | 5 | Catalogo di riserva: tipi dagli elenchi di NiFi (tutti in attesa di dettagli), descrittori di un componente nel formato del manifest (servizi come `typeProvidedByValue`, istanze esistenti scartate, dipendenze), property e relationship dinamiche dalla pagina di documentazione, definizione completa da un'istanza e sostituzione nel catalogo, tipi della bozza ancora da leggere. |
 | `life.test.ts` | 4 | Scheduling da testo libero e ritorno, condizioni di RouteOnAttribute ↔ EL, link del Jolt playground andata e ritorno. |
 | `ai-format.test.ts` | 19 | nifAI: esportazione compatta (niente UUID né valori predefiniti, id brevi in ordine), giro completo bozza → documento → bozza senza modifiche, modifiche fatte dall'AI (property, processor nuovi e tolti), id sconosciuti o di un'altra bozza, id doppi, valori sensibili, JSON con testo intorno, commenti e virgole in più, suggerimenti per gli errori di battitura, `goto` e gestori, anonimizzazione e ritorno dei valori veri, `maskSample`, ambito di un process group e di alcuni processor, rami di RouteOnAttribute, richieste pronte, richiesta e risposta di Life, pacchetto di debug di Highway. |
 | `ai-connect.test.ts` | 7 | Modello collegato con un `fetch` finto: indirizzo base (`/v1` aggiunto), http bloccato da una pagina https tranne localhost, richiesta in formato OpenAI con la chiave solo se c'è, risposta interrotta per lunghezza, errori spiegati (rete e CORS, chiave, modello mancante, risposta non JSON, interruzione), elenco dei modelli nei formati OpenAI e Ollama, link alle chat con la richiesta solo se non è troppo lunga, impostazioni. |

@@ -433,6 +433,12 @@ e valori dei parametri, ma restano i nomi di processor, property, attributi e fl
 [sicurezza.md](sicurezza.md)). Prima di incollare il flusso in un servizio esterno, verifica che sia consentito dalle
 regole della tua organizzazione.
 
+**Compare l'avviso "NiFi non fornisce il catalogo completo dei componenti"?** Il tuo NiFi non riesce a dare l'elenco
+completo dei componenti (succede, per esempio, con alcuni NAR di terze parti). StraNiFi funziona lo stesso: quando usi
+un tipo per la prima volta ne legge i dettagli creando per un attimo un gruppo `StraNiFi · catalogo (temporaneo)` nel
+process group aperto, che poi cancella. Ogni tipo si legge una volta sola. Serve il permesso di modificare il gruppo
+aperto.
+
 **Funziona su Firefox?** Sì, da Firefox 128 (vedi il [README](../README.md) per caricarla). Il comportamento è lo
 stesso di Chrome ed Edge.
 

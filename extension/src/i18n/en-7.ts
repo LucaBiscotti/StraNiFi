@@ -186,4 +186,12 @@ export const P7: [string, string][] = [
   ['In attesa della risposta di {0}… {1} s', 'Waiting for the answer from {0}… {1} s'],
   // suggerimento di un campo (le textarea ora traducono il placeholder)
   ["${attributo:equals('valore')}", "${attribute:equals('value')}"],
+  // catalogo di riserva (runtime-manifest in errore)
+  [
+    "NiFi non fornisce il catalogo completo dei componenti (runtime-manifest in errore). StraNiFi legge i dettagli di un tipo quando lo usi, creandone per un attimo un'istanza in un gruppo temporaneo che poi cancella.",
+    'NiFi does not provide the full component catalog (runtime-manifest fails). StraNiFi reads the details of a type when you use it, briefly creating an instance in a temporary group that it then deletes.',
+  ],
+  ['Lettura dei dettagli di {0} tipi…', 'Reading the details of {0} types…'],
+  ['Impossibile leggere i dettagli: {0}', 'Cannot read the details: {0}'],
+  ['Dettagli non disponibili per: {0}.', 'Details not available for: {0}.'],
 ];

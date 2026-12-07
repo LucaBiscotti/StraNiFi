@@ -96,6 +96,7 @@ sovrascrivere.
 | `chrome.storage.local` | `stranifi:draft:<origin>` | La bozza di Processor X: struttura, nomi, property, parametri, servizi, impostazioni delle code, id NiFi legati, JSON/testi di esempio degli editor di Life. | Una per istanza di NiFi. |
 | `chrome.storage.local` | `stranifi:highway:<origin>` | I test di Highway: campioni (contenuto e attributi, anche file binari in base64), property cambiate per il test, output atteso, percorso scelto. | I risultati dei test non vengono salvati, restano in memoria. |
 | `chrome.storage.local` | `stranifi:settings` | Impostazioni: lingua, chiusura automatica, processor recenti, tempo massimo dei test; per nifAI indirizzo, modello e chiave del modello collegato. | La chiave (solo per un servizio interno che la chiede) è **in chiaro**, come il resto. |
+| `chrome.storage.local` | `stranifi:typedefs:<origin>` | Solo con il catalogo di riserva: descrizioni dei tipi lette da NiFi (property, relationship, scheduling di default). | Nessun dato del flusso: le stesse informazioni della documentazione dei componenti. |
 | `localStorage` della pagina di NiFi | `stranifi:structure-zoom` | Livello di zoom di Structure. | Leggibile da NiFi; nessun dato sensibile. |
 
 `chrome.storage.local` è riservato all'estensione (né i siti né le altre estensioni lo leggono), non viene
@@ -181,6 +182,13 @@ La sincronizzazione (`model/sync.ts`) è progettata per non fare danni anche qua
 10. **Riallinea** cambia solo posizioni dei componenti e pieghe delle connessioni.
 11. **Livello controller**: qui non c'è bozza. Creazione, salvataggio, attivazione ed eliminazione partono al clic
     (l'eliminazione chiede conferma). Servono i permessi di NiFi sul controller; senza, NiFi rifiuta.
+
+12. **Catalogo di riserva**: se `/flow/runtime-manifest` non risponde, i dettagli di un tipo mai visto si leggono
+    creando un'istanza (senza configurarla né avviarla) in un process group temporaneo `StraNiFi · catalogo
+    (temporaneo)` dentro quello aperto, cancellato subito dopo. Serve il permesso di scrittura sul gruppo. Gli altri
+    utenti possono vedere il gruppo per qualche istante. Se la pagina si chiude a metà, il gruppo resta e viene tolto
+    alla lettura successiva. Ogni tipo si legge una volta sola per istanza NiFi; dove un processor di quel tipo esiste
+    già (import dal canvas, Highway) lo si legge senza creare niente.
 
 ## 5. Highway
 

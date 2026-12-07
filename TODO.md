@@ -8,6 +8,7 @@
 - [x] Esc chiude solo la finestra di StraNiFi (NiFi non esce più dal process group)
 - [x] Adapter per versione: 1.x completo (bottoni nella barra, gruppo corrente, selezione, refresh e centratura del canvas), 2.x sperimentale
 - [x] Catalogo dei processor dal runtime manifest (relationship e property note prima di creare)
+- [x] Catalogo di riserva quando `/flow/runtime-manifest` dà errore (NAR di terze parti in 1.x, cluster 2.0.0): tipi dagli elenchi di NiFi, dettagli letti al bisogno da un'istanza e conservati nel browser
 - [x] **Structure**
   - [x] catena con `+` alla fine e tra un nodo e l'altro (processor, funnel, process group)
   - [x] relationship principali, rami, regole globali con pattern, eccezioni per processor

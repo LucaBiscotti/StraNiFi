@@ -24,6 +24,7 @@ import {
 import type { NiFiApi } from '../../nifi/api.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
+import { instancesOf, refsOf, withDetailsFor } from '../../nifi/catalog-details.ts';
 import { fetchBoring, fetchSnapshot } from '../../nifi/snapshot.ts';
 import { SyncBar } from '../SyncBar.tsx';
 import { TypePicker, type PickResult } from '../TypePicker.tsx';
@@ -94,9 +95,15 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
   const onSelect = (uid: string, multi: boolean) =>
     setSelected((cur) => (multi ? (cur.includes(uid) ? cur.filter((u) => u !== uid) : [...cur, uid]) : [uid]));
 
-  const onPick = (r: PickResult) => {
+  const onPick = async (r: PickResult) => {
     const req = picker!;
     setPicker(null);
+    // Catalogo di riserva: le relationship del tipo servono già per inserirlo.
+    let cat = catalog;
+    if (r.kind === 'processor' && r.def.pending) {
+      cat = await withDetailsFor(catalog, [r.def]);
+      r = { kind: 'processor', def: cat.processor(r.def) ?? r.def };
+    }
     let selectUid: string | undefined;
     update((d) => {
       if (req.for === 'insert') {
@@ -112,7 +119,7 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
         // ne scelgo una che oggi finisce in "termina" o "aperta", così il nuovo nodo risulta collegato.
         const prev = chain[req.index - 1];
         if (prev?.kind === 'processor' && !prev.mainRels.length) {
-          const free = relsOf(prev, catalog).filter((rel) => {
+          const free = relsOf(prev, cat).filter((rel) => {
             const res = resolveRel(d, prev, rel);
             return res.kind === 'action' && ['terminate', 'open'].includes(res.action.kind);
           });
@@ -128,10 +135,10 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
       } else if (req.for === 'retype' && r.kind === 'processor') {
         const n = findNode(d, req.uid)?.node;
         if (n?.kind !== 'processor') return;
-        const oldShort = catalog.processor(n.ref)?.shortName;
+        const oldShort = cat.processor(n.ref)?.shortName;
         n.ref = { type: r.def.type, bundle: r.def.bundle };
         if (n.name === oldShort || /^\w+ \d+$/.test(n.name)) n.name = uniqueName(d, r.def.shortName);
-        const rels = relsOf(n, catalog);
+        const rels = relsOf(n, cat);
         n.mainRels = n.mainRels.filter((x) => rels.includes(x));
         if (!n.mainRels.length) n.mainRels = newProcessorNode(n.ref, rels, '').mainRels;
         for (const b of n.branches) b.rels = b.rels.filter((x) => rels.includes(x));
@@ -152,7 +159,8 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
   /** Legge un process group (o i componenti scelti) da NiFi e ne fa la bozza. */
   const load = async (groupId: string, only: string[] | undefined) => {
     const [snap, boring] = await Promise.all([fetchSnapshot(api, groupId), fetchBoring(api, groupId)]);
-    const res = importSnapshot(snap, catalog, { nifiVersion: info.version, only: only && new Set(only), boring });
+    const cat = await withDetailsFor(catalog, refsOf(snap), instancesOf(snap));
+    const res = importSnapshot(snap, cat, { nifiVersion: info.version, only: only && new Set(only), boring });
     if (only) res.draft.target!.only = only;
     if (!res.draft.chain.length) throw new Error('Non ho trovato componenti da importare.');
     replace(res.draft);

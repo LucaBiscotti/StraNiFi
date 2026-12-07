@@ -4,6 +4,7 @@ import { compile } from '../model/compile.ts';
 import { defaultDraft, type StructureDraft } from '../model/structure.ts';
 import type { NiFiApi } from '../nifi/api.ts';
 import { loadCatalog, type Catalog } from '../nifi/catalog.ts';
+import { bindDetails, collectRefs, withDetailsFor } from '../nifi/catalog-details.ts';
 import type { NiFiInfo } from '../nifi/detect.ts';
 import { loadDraft, saveDraft } from '../storage.ts';
 import { setDialogCloser } from './dialog.ts';
@@ -80,12 +81,26 @@ function XDialog({ api, adapter, info, onClose }: AppProps & { onClose: () => vo
   const [focus, setFocus] = useState<string | undefined>();
   const plan = useMemo(() => (draft && catalog ? compile(draft, catalog) : null), [draft, catalog]);
 
+  const [details, setDetails] = useState<{ loading?: number; error?: string; failed?: string[] }>({});
+
   useEffect(() => {
     loadDraft().then((d) => setDraft(d ?? defaultDraft()));
     loadCatalog(api)
       .then(setCatalog)
       .catch((e) => setError(`Impossibile leggere i tipi di processor da NiFi: ${e.message}`));
+    bindDetails({
+      api,
+      groupId: () => adapter.currentGroupId(),
+      setCatalog: (fn) => setCatalog((c) => (c ? fn(c) : c)),
+      onState: setDetails,
+    });
+    return () => bindDetails(undefined);
   }, []);
+
+  // Catalogo di riserva: i tipi usati dalla bozza (anche importata o arrivata da nifAI) devono avere i dettagli.
+  useEffect(() => {
+    if (draft && catalog?.manifestError) withDetailsFor(catalog, collectRefs(draft));
+  }, [draft, catalog]);
 
   const update = (fn: (d: StructureDraft) => void) =>
     setDraft((prev) => {
@@ -115,6 +130,15 @@ function XDialog({ api, adapter, info, onClose }: AppProps & { onClose: () => vo
           <div class="banner exp">
             Questa versione di NiFi è supportata in via sperimentale: la creazione funziona, l'integrazione con la pagina è
             ridotta (il canvas si aggiorna al prossimo refresh automatico).
+          </div>
+        )}
+        {catalog?.manifestError && (
+          <div class="banner exp">
+            NiFi non fornisce il catalogo completo dei componenti (runtime-manifest in errore). StraNiFi legge i dettagli di
+            un tipo quando lo usi, creandone per un attimo un'istanza in un gruppo temporaneo che poi cancella.
+            {details.loading ? ` Lettura dei dettagli di ${details.loading} tipi…` : ''}
+            {details.error ? ` Impossibile leggere i dettagli: ${details.error}` : ''}
+            {details.failed?.length ? ` Dettagli non disponibili per: ${details.failed.map((t) => t.split('.').pop()).join(', ')}.` : ''}
           </div>
         )}
         {error ? (

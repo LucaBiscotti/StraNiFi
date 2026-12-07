@@ -94,7 +94,8 @@ extension/
 │  ├─ nifi/                   accesso a NiFi (nessuna logica di dominio)
 │  │  ├─ api.ts               client REST con la sessione dell'utente
 │  │  ├─ detect.ts            versione e stato del login
-│  │  ├─ catalog.ts           tipi disponibili da /flow/runtime-manifest
+│  │  ├─ catalog.ts           tipi disponibili da /flow/runtime-manifest (o catalogo di riserva)
+│  │  ├─ catalog-details.ts   dettagli dei tipi quando il manifest non c'è
 │  │  ├─ snapshot.ts          "fotografia" di un process group, indipendente dalla versione
 │  │  ├─ queues.ts            elenco, contenuto e svuotamento delle code
 │  │  └─ types.ts
@@ -106,6 +107,29 @@ extension/
 La regola che tiene in piedi i test: **`model/` non importa niente da `ui/`**, e quasi tutti i suoi moduli non
 chiamano NiFi. I tre che lo fanno (`sync.ts`, `relayout.ts`, `highway-run.ts`) ricevono il client `NiFiApi` come
 parametro, così i test d'integrazione gli passano un client Node con le credenziali di `.env`.
+
+### Catalogo dei componenti (`nifi/catalog.ts`, `nifi/catalog-details.ts`)
+
+Il catalogo dice, per ogni tipo di processor e controller service, property, relationship, scheduling di default e
+interfacce fornite. Di norma arriva in un colpo solo da `GET /flow/runtime-manifest` (una volta per pagina).
+
+Se il manifest fallisce, si passa al **catalogo di riserva**. In NiFi 1.x basta un NAR con la documentazione
+illeggibile (visto con NAR di terze parti) perché la risposta sia 500 per tutti, e su NiFi 2.0.0 in cluster lo fa il
+bug NIFI-14006.
+
+- L'elenco dei tipi viene da `/flow/processor-types` e `/flow/controller-service-types` (`parseTypeLists`). Le
+  definizioni hanno `pending: true` e `Catalog.manifestError` contiene l'errore del manifest.
+- I dettagli si leggono **solo per i tipi usati** (`withDetailsFor`, `loadDetails`):
+  - dalla bozza, dall'import dal canvas, dal picker di Structure (che aspetta i dettagli prima di inserire, perché le
+    relationship principali si scelgono all'inserimento) e da Highway;
+  - se nel flusso c'è già un processor di quel tipo lo si legge (`GET /processors/{id}`);
+  - altrimenti si crea un'istanza in un process group temporaneo `StraNiFi · catalogo (temporaneo)`, figlio di quello
+    aperto, e alla fine il gruppo viene cancellato;
+  - property e relationship dinamiche vengono dalla pagina di documentazione
+    `/nifi-docs/components/<group>/<artifact>/<version>/<type>/index.html` (`parseDocPage`).
+- `Catalog.withDetails` restituisce un nuovo catalogo, così `compile` e la UI si aggiornano. I dettagli letti restano
+  in `chrome.storage.local` per istanza NiFi, con chiave il tipo nel suo bundle. Le letture sono in coda: mai due
+  gruppi temporanei insieme.
 
 ### Moduli del modello
 
