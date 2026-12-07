@@ -24,16 +24,32 @@ export interface QueuedFlowFile {
   filename?: string;
   size: number;
   penalized: boolean;
+  /** In cluster: il nodo che ha il flowfile. NiFi lo vuole per leggerne attributi e contenuto. */
+  clusterNodeId?: string;
 }
+
+/** `?clusterNodeId=…` quando il flowfile sta su un nodo di un cluster, altrimenti niente. */
+const onNode = (node?: string) => (node ? `?clusterNodeId=${encodeURIComponent(node)}` : '');
 
 /** Primi flowfile in coda (NiFi ne elenca al massimo 100). */
 export async function listQueue(api: NiFiApi, connId: string): Promise<QueuedFlowFile[]> {
   const r = await asyncRequest(api, `/flowfile-queues/${connId}/listing-requests`, 'listingRequest');
-  return (r.flowFileSummaries ?? []).map((f: any) => ({ uuid: f.uuid, filename: f.filename, size: f.size ?? 0, penalized: !!f.penalized }));
+  return (r.flowFileSummaries ?? []).map((f: any) => ({
+    uuid: f.uuid,
+    filename: f.filename,
+    size: f.size ?? 0,
+    penalized: !!f.penalized,
+    clusterNodeId: f.clusterNodeId || undefined,
+  }));
 }
 
-export async function flowFileAttributes(api: NiFiApi, connId: string, uuid: string): Promise<{ attributes: Record<string, string>; size: number }> {
-  const r = await api.get(`/flowfile-queues/${connId}/flowfiles/${uuid}`);
+export async function flowFileAttributes(
+  api: NiFiApi,
+  connId: string,
+  uuid: string,
+  node?: string,
+): Promise<{ attributes: Record<string, string>; size: number }> {
+  const r = await api.get(`/flowfile-queues/${connId}/flowfiles/${uuid}${onNode(node)}`);
   return { attributes: r.flowFile.attributes ?? {}, size: r.flowFile.size ?? 0 };
 }
 
@@ -45,10 +61,11 @@ export async function flowFileContent(
   uuid: string,
   size: number,
   max = MAX_CONTENT,
+  node?: string,
 ): Promise<{ content?: string; binary?: boolean; tooBig?: boolean; base64?: string }> {
   if (size === 0) return { content: '' };
   if (size > max) return { tooBig: true };
-  const buf = await api.bytes(`/flowfile-queues/${connId}/flowfiles/${uuid}/content`);
+  const buf = await api.bytes(`/flowfile-queues/${connId}/flowfiles/${uuid}/content${onNode(node)}`);
   const d = decodeContent(buf);
   return d.binary ? { binary: true, base64: toBase64(new Uint8Array(buf)) } : { content: d.text };
 }

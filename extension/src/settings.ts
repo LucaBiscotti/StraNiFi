@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 export type Lang = 'it' | 'en';
+export type AiOpen = 'tab' | 'window' | 'link';
 
 export interface Settings {
   /** Lingua dell'interfaccia. */
@@ -11,10 +12,17 @@ export interface Settings {
   autoClose: boolean;
   /** Structure: simbolo dello stato su NiFi (avviato, fermo, disabilitato) sui box dei processor. */
   showRunState: boolean;
+  /** Nasconde i processor disabilitati su NiFi (disegno di Structure, elenchi di Autostrade e di Processor e code). */
+  hideDisabled: boolean;
   /** Highway: quanti processor provati di recente mettere in cima all'elenco (0 = nessuno). */
   recentCount: number;
   /** Highway: tempo massimo predefinito di un test nuovo, in secondi. */
   defaultTimeoutSec: number;
+  /**
+   * nifAI, chat di Claude/ChatGPT/Gemini: scheda nuova, finestra normale (fuori dall'incognito) o nessuna apertura
+   * (solo il collegamento da copiare).
+   */
+  aiOpen: AiOpen;
   /** nifAI: indirizzo del modello collegato (Ollama, LM Studio, servizio interno); vuoto = solo copia e incolla. */
   aiUrl: string;
   /** nifAI: nome del modello. */
@@ -23,7 +31,7 @@ export interface Settings {
   aiKey: string;
 }
 
-export const DEFAULT_SETTINGS: Settings = { lang: 'it', autoClose: false, showRunState: true, recentCount: 5, defaultTimeoutSec: 30, aiUrl: '', aiModel: '', aiKey: '' };
+export const DEFAULT_SETTINGS: Settings = { lang: 'it', autoClose: false, showRunState: true, hideDisabled: false, aiOpen: 'tab', recentCount: 5, defaultTimeoutSec: 30, aiUrl: '', aiModel: '', aiKey: '' };
 
 const KEY = 'stranifi:settings';
 
@@ -34,6 +42,8 @@ export function normalizeSettings(raw: unknown): Settings {
     lang: s.lang === 'en' ? 'en' : 'it',
     autoClose: !!s.autoClose,
     showRunState: s.showRunState !== false,
+    hideDisabled: !!s.hideDisabled,
+    aiOpen: s.aiOpen === 'window' || s.aiOpen === 'link' ? s.aiOpen : 'tab',
     recentCount: Math.max(0, Math.min(50, Math.floor(Number(s.recentCount) || 0))),
     defaultTimeoutSec: Math.max(5, Math.min(600, Math.floor(Number(s.defaultTimeoutSec) || 30))),
     aiUrl: typeof s.aiUrl === 'string' ? s.aiUrl.trim() : '',

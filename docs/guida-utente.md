@@ -140,6 +140,13 @@ Lo schema in cima all'editor mostra chi arriva a quale componente, tappa per tap
 - **Stato su NiFi**: per un flusso già su NiFi, davanti al nome di ogni processor c'è il suo stato: **▶** in
   esecuzione, **■** fermo, **⊘** disabilitato, **⚠** fermo con configurazione non valida. Si aggiorna ogni 15 secondi;
   si spegne dalle impostazioni (⚙).
+- **Processor disabilitati**: il pulsante **⊘** accanto allo zoom (o l'impostazione "Nascondi i processor
+  disabilitati") li riduce a una riga sottile "⊘ nome", così non ingombrano. La stessa impostazione fa partire
+  Processor e code con il filtro "Tutti tranne i disabilitati".
+- **⚠ Avvisi**: errori e avvisi della scheda non sono più in fondo alla pagina. Il primo errore resta in vista; il
+  pulsante, con il numero di avvisi, apre una finestra con l'elenco completo.
+- **Esc** chiude solo la sottofinestra aperta (avvisi, impostazioni, Processor e code…); premuto di nuovo chiude
+  StraNiFi.
 - **☑ Processor e code** (in basso, solo per un flusso già su NiFi) apre due checklist:
   - **Processor**: tutti i processor del flusso, anche nei sottogruppi, con il loro stato. Si filtrano per testo o
     per stato, si spuntano (quelli selezionati in Structure arrivano già spuntati) e si **Avviano**, **Fermano**,
@@ -318,6 +325,14 @@ Accanto ai pulsanti di copia (nella scheda nifAI, in Life e in Autostrade) ci so
   scheda del browser, con il tuo account e il tuo abbonamento. Se la richiesta non è troppo lunga è già scritta nella
   chat, da controllare e inviare; altrimenti si incolla con **Ctrl+V**. La risposta si incolla poi in StraNiFi come
   sempre.
+
+  **NiFi in incognito.** In una finestra in incognito non si è loggati alla chat. In ⚙ → **Come aprire la chat**:
+  - **in una scheda nuova** (predefinito);
+  - **in una finestra normale**: la chat si apre in una finestra non in incognito, dove si è già loggati. Da una
+    finestra in incognito serve che StraNiFi sia abilitata in incognito (pagina delle estensioni → Dettagli →
+    "Consenti in modalità di navigazione in incognito"), altrimenti StraNiFi non può aprire la finestra;
+  - **solo il collegamento**: non si apre niente; compare il collegamento con **Copia collegamento**, da incollare
+    dove si vuole.
 - **Invia a *modello***: c'è solo se nelle impostazioni (⚙) è collegato un modello. La richiesta parte da sola, si
   vede l'attesa (con **Interrompi**) e la risposta compare nella casella, già controllata: resta da premere **Carica
   nella bozza** (o **Applica al processor** in Life). In Autostrade la spiegazione compare sotto il pulsante.
@@ -361,7 +376,8 @@ manda i flowfile di esempio, cattura quello che esce da ogni uscita, e alla fine
 ### 2.1 SINGLE: un processor
 
 1. Seleziona il processor sul canvas prima di aprire Autostrade, oppure sceglilo nell'elenco a sinistra (in cima ci sono
-   gli ultimi provati).
+   gli ultimi provati). Il menu accanto alla ricerca filtra per stato (tutti, tutti tranne i disabilitati, in
+   esecuzione, fermi, disabilitati), con il numero di processor per ciascuno.
 2. **Ingresso**: uno o più esempi, ciascuno con contenuto (JSON, CSV, testo; **{ }** lo indenta), attributi e numero
    di copie. **📂 File** carica il contenuto da un file, anche binario (immagini, PDF, archivi…): viaggia codificato e
    il processor lo riceve com'è.

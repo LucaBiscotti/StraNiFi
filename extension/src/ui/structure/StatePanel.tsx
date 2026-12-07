@@ -9,6 +9,8 @@ import type { NiFiApi } from '../../nifi/api.ts';
 import { dropQueue } from '../../nifi/queues.ts';
 import { setProcessorState, type RunState } from '../../nifi/run-state.ts';
 import { fetchSnapshot } from '../../nifi/snapshot.ts';
+import { getSettings } from '../../settings.ts';
+import { EscClose } from '../EscClose.tsx';
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
@@ -19,7 +21,7 @@ const STATE_LABEL: Record<string, string> = {
 };
 
 type Tab = 'procs' | 'queues';
-type ProcFilter = 'all' | 'RUNNING' | 'STOPPED' | 'DISABLED';
+type ProcFilter = 'all' | 'enabled' | 'RUNNING' | 'STOPPED' | 'DISABLED';
 
 interface Props {
   api: NiFiApi;
@@ -37,7 +39,7 @@ export function StatePanel({ api, adapter, draft, preselect, onClose }: Props) {
   const [checkedP, setCheckedP] = useState<Set<string>>(new Set(preselect));
   const [checkedQ, setCheckedQ] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
-  const [procFilter, setProcFilter] = useState<ProcFilter>('all');
+  const [procFilter, setProcFilter] = useState<ProcFilter>(() => (getSettings().hideDisabled ? 'enabled' : 'all'));
   const [onlyFull, setOnlyFull] = useState(true);
   const [busy, setBusy] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
@@ -72,7 +74,7 @@ export function StatePanel({ api, adapter, draft, preselect, onClose }: Props) {
   }, []);
 
   const shownP = (procs ?? []).filter(
-    (p) => (procFilter === 'all' || p.state === procFilter) && matches(filter, p.name, p.type, p.path),
+    (p) => (procFilter === 'all' || (procFilter === 'enabled' ? p.state !== 'DISABLED' : p.state === procFilter)) && matches(filter, p.name, p.type, p.path),
   );
   const shownQ = queues.filter((q) => (!onlyFull || q.queued > 0) && matches(filter, q.from, q.to, q.rels.join(' '), q.path));
   const selP = (procs ?? []).filter((p) => checkedP.has(p.id));
@@ -140,6 +142,7 @@ export function StatePanel({ api, adapter, draft, preselect, onClose }: Props) {
 
   return (
     <div class="picker-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <EscClose onClose={() => !busy && onClose()} />
       <div class="picker state-panel">
         <header>
           <div class="state-top">
@@ -162,6 +165,7 @@ export function StatePanel({ api, adapter, draft, preselect, onClose }: Props) {
             {tab === 'procs' ? (
               <select value={procFilter} onChange={(e) => setProcFilter(val(e) as ProcFilter)}>
                 <option value="all">Tutti gli stati</option>
+                <option value="enabled">Tutti tranne i disabilitati</option>
                 <option value="RUNNING">In esecuzione ({count('RUNNING')})</option>
                 <option value="STOPPED">Fermi ({count('STOPPED')})</option>
                 <option value="DISABLED">Disabilitati ({count('DISABLED')})</option>

@@ -7,7 +7,7 @@ import { loadCatalog, type Catalog } from '../nifi/catalog.ts';
 import { bindDetails, collectRefs, withDetailsFor } from '../nifi/catalog-details.ts';
 import type { NiFiInfo } from '../nifi/detect.ts';
 import { loadDraft, saveDraft } from '../storage.ts';
-import { setDialogCloser } from './dialog.ts';
+import { closeTopSubWindow, hasSubWindow, setDialogCloser } from './dialog.ts';
 import { Header } from './Header.tsx';
 import { HighwayDialog } from './highway/HighwayDialog.tsx';
 import { X_SVG } from './icons.tsx';
@@ -36,11 +36,21 @@ export function App(props: AppProps) {
     // i suoi gestori (un popup interno si chiude prima della finestra); l'host non lascia uscire l'evento.
     const inside = (e: Event) => e.composedPath().some((n) => (n as HTMLElement).id === 'stranifi-root');
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || inside(e)) return;
+      if (e.key !== 'Escape') return;
+      // Una sottofinestra aperta (avvisi, Processor e code, impostazioni…): Esc chiude solo quella.
+      if (hasSubWindow() || (e.type === 'keyup' && subClosed)) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        if (e.type === 'keydown') subClosed = closeTopSubWindow();
+        else subClosed = false;
+        return;
+      }
+      if (inside(e)) return;
       e.stopImmediatePropagation();
       e.preventDefault();
       if (e.type === 'keydown') setOpen(null);
     };
+    let subClosed = false;
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
     return () => {

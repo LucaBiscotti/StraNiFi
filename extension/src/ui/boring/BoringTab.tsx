@@ -10,6 +10,7 @@ import type { Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
 import { allSnapshots, fetchBoring, fetchSnapshot, type BoringSnapshot, type SnapConnection } from '../../nifi/snapshot.ts';
 import { SyncBar } from '../SyncBar.tsx';
+import { LogButton } from '../LogButton.tsx';
 import { AvroPanel } from './AvroPanel.tsx';
 import { ControllerPanel } from './ControllerPanel.tsx';
 import { ParamsPanel } from './ParamsPanel.tsx';
@@ -131,12 +132,7 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
         <button class="btn" onClick={onBack}>
           ← Life
         </button>
-        <div class="warnings">
-          {missing > 0 && <div>{missing} property obbligatorie senza controller service.</div>}
-          {plan.warnings.map((w, i) => (
-            <div key={i}>{w}</div>
-          ))}
-        </div>
+        <LogButton warnings={[...(missing > 0 ? [`${missing} property obbligatorie senza controller service.`] : []), ...plan.warnings]} />
         <span class="muted">
           {[changedSvc && `${changedSvc} servizi`, changedParams && `${changedParams} parametri`, changedVars && `${changedVars} variabili`].filter(Boolean).join(' · ')}
           {changedSvc || changedParams || changedVars ? ' da applicare' : ''}

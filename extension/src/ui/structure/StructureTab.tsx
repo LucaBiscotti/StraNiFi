@@ -27,9 +27,10 @@ import type { NiFiInfo } from '../../nifi/detect.ts';
 import { instancesOf, refsOf, withDetailsFor } from '../../nifi/catalog-details.ts';
 import { fetchBoring, fetchSnapshot } from '../../nifi/snapshot.ts';
 import { SyncBar } from '../SyncBar.tsx';
+import { LogButton } from '../LogButton.tsx';
 import { StatePanel } from './StatePanel.tsx';
 import { fetchRunStates, type ShownState } from '../../nifi/run-state.ts';
-import { useSettings } from '../../settings.ts';
+import { saveSettings, useSettings } from '../../settings.ts';
 import { TypePicker, type PickResult } from '../TypePicker.tsx';
 import { BranchWires, ScopeView } from './ChainView.tsx';
 import { FlowPanel, SelectionPanel, type PickerRequest, type Update } from './Panels.tsx';
@@ -302,6 +303,7 @@ Cambiano solo le posizioni.`)) return;
     openGroups,
     onToggleGroup: showGroup,
     runStates,
+    hideDisabled: settings.hideDisabled,
     onAddLane: (scopeUid: string) => {
       const uid = newId();
       update((d) => {
@@ -350,6 +352,15 @@ Cambiano solo le posizioni.`)) return;
           <button onClick={() => setOpenGroups(new Set())} title="Compatta tutti i process group">
             ▸▣
           </button>
+          {runStates && (
+            <button
+              class={settings.hideDisabled ? 'on' : ''}
+              onClick={() => saveSettings({ hideDisabled: !settings.hideDisabled })}
+              title={settings.hideDisabled ? 'Mostra per intero i processor disabilitati' : 'Riduci a una riga i processor disabilitati'}
+            >
+              ⊘
+            </button>
+          )}
         </div>
         </div>
         <div class="side">
@@ -380,12 +391,7 @@ Cambiano solo le posizioni.`)) return;
         <div class="muted" style={{ whiteSpace: 'nowrap' }}>
           {nProc} processor · {plan.components.length} componenti · {plan.connections.length} connessioni
         </div>
-        <div class="warnings">
-          {error && <div class="error">{error}</div>}
-          {warnings.map((w, i) => (
-            <div key={i}>{w}</div>
-          ))}
-        </div>
+        <LogButton warnings={warnings} errors={error ? [error] : []} />
         <button
           class="btn"
           disabled={!!busy || !draft.target}

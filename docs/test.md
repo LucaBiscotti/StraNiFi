@@ -40,7 +40,7 @@ richieste vanno a `localhost`: non copiare questa impostazione in codice che par
 
 ## 2. Unit (`npm test`)
 
-`node --test "test/**/*.test.ts"`: 115 test in dodici file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
+`node --test "test/**/*.test.ts"`: 116 test in dodici file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
 `src/i18n/`. Nessuna rete, nessun DOM. Il catalogo dei processor è finto (`CatalogLike` con poche relationship per
 tipo).
 
@@ -56,7 +56,7 @@ tipo).
 | `state-rows.test.ts` | 4 | Finestra "Processor e code": righe di processor (stato, non validi, sottogruppi) e code da uno `Snapshot`, bozza legata solo ad alcuni componenti, passaggi tra gli stati (disabilitato → avviato passa da fermo), filtro testuale; stato dei processor dalla risposta di `status?recursive=true`. |
 | `life.test.ts` | 4 | Scheduling da testo libero e ritorno, condizioni di RouteOnAttribute ↔ EL, link del Jolt playground andata e ritorno. |
 | `ai-format.test.ts` | 19 | nifAI: esportazione compatta (niente UUID né valori predefiniti, id brevi in ordine), giro completo bozza → documento → bozza senza modifiche, modifiche fatte dall'AI (property, processor nuovi e tolti), id sconosciuti o di un'altra bozza, id doppi, valori sensibili, JSON con testo intorno, commenti e virgole in più, suggerimenti per gli errori di battitura, `goto` e gestori, anonimizzazione e ritorno dei valori veri, `maskSample`, ambito di un process group e di alcuni processor, rami di RouteOnAttribute, richieste pronte, richiesta e risposta di Life, pacchetto di debug di Highway. |
-| `ai-connect.test.ts` | 7 | Modello collegato con un `fetch` finto: indirizzo base (`/v1` aggiunto), http bloccato da una pagina https tranne localhost, richiesta in formato OpenAI con la chiave solo se c'è, risposta interrotta per lunghezza, errori spiegati (rete e CORS, chiave, modello mancante, risposta non JSON, interruzione), elenco dei modelli nei formati OpenAI e Ollama, link alle chat con la richiesta solo se non è troppo lunga, impostazioni. |
+| `ai-connect.test.ts` | 8 | Modello collegato con un `fetch` finto: indirizzo base (`/v1` aggiunto), http bloccato da una pagina https tranne localhost, richiesta in formato OpenAI con la chiave solo se c'è, risposta interrotta per lunghezza, errori spiegati (rete e CORS, chiave, modello mancante, risposta non JSON, interruzione), elenco dei modelli nei formati OpenAI e Ollama, link alle chat con la richiesta solo se non è troppo lunga, indirizzi accettati per la finestra normale (`isChatUrl`), impostazioni. |
 | `life-helpers.test.ts` | 9 | Gruppi di property, aggiornamento da NiFi senza perdere le modifiche locali, JsonPath (percorsi, valutazione, liste e oggetti che richiedono Return Type json), UpdateAttribute valori ↔ EL, nomi delle property di Jolt in 1.x e 2.x, dipendenze tra property. Custom Text di GenerateFlowFile tra le property principali; catalogo delle funzioni EL (niente doppioni, testi nelle due lingue) e ricerca in italiano e in inglese. |
 
 ### Gli aiuti di `import.test.ts`

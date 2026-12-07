@@ -70,17 +70,38 @@ function ProcItem({ n, current, test, onPick }: { n: HwNode; current?: string; t
   );
 }
 
+type StateFilter = 'all' | 'enabled' | 'RUNNING' | 'STOPPED' | 'DISABLED';
+
+/** Stato di un processor (RUNNING, STOPPED, DISABLED) rispetto al filtro della ricerca. */
+function stateMatches(state: string | undefined, f: StateFilter): boolean {
+  if (f === 'all') return true;
+  if (f === 'enabled') return state !== 'DISABLED';
+  return state === f;
+}
+
 function ProcList({ graph, current, tests, onPick }: { graph: HwGraph; current?: string; tests: Record<string, HwTest>; onPick: (id: string) => void }) {
   const [filter, setFilter] = useState('');
   const settings = useSettings();
+  const [stateFilter, setStateFilter] = useState<StateFilter>(() => (settings.hideDisabled ? 'enabled' : 'all'));
   const f = filter.trim().toLowerCase();
+  const stateOk = (n: HwNode) => stateMatches(n.state, stateFilter);
+  const count = (s: StateFilter) => graph.nodes.filter((n) => n.kind === 'processor' && stateMatches(n.state, s)).length;
   const procs = graph.nodes
-    .filter((n) => n.kind === 'processor' && (!f || n.name.toLowerCase().includes(f) || (n.type ?? '').toLowerCase().includes(f)))
+    .filter((n) => n.kind === 'processor' && stateOk(n) && (!f || n.name.toLowerCase().includes(f) || (n.type ?? '').toLowerCase().includes(f)))
     .sort((a, b) => a.path.join('/').localeCompare(b.path.join('/')) || a.name.localeCompare(b.name));
-  const recent = f ? [] : recentProcs(graph, tests, settings.recentCount);
+  const recent = f ? [] : recentProcs(graph, tests, settings.recentCount).filter(stateOk);
   return (
     <>
-      <input type="text" placeholder="Cerca processor…" value={filter} onInput={(e) => setFilter(val(e))} />
+      <div class="hw-search">
+        <input type="text" placeholder="Cerca processor…" value={filter} onInput={(e) => setFilter(val(e))} />
+        <select value={stateFilter} onChange={(e) => setStateFilter(val(e) as StateFilter)} title="Filtra per stato su NiFi">
+          <option value="all">Tutti ({count('all')})</option>
+          <option value="enabled">Tranne i disabilitati ({count('enabled')})</option>
+          <option value="RUNNING">In esecuzione ({count('RUNNING')})</option>
+          <option value="STOPPED">Fermi ({count('STOPPED')})</option>
+          <option value="DISABLED">Disabilitati ({count('DISABLED')})</option>
+        </select>
+      </div>
       <ul class="proc-list hw-list">
         {recent.length > 0 && <li class="list-head">Provati di recente</li>}
         {recent.map((n) => (
@@ -90,7 +111,7 @@ function ProcList({ graph, current, tests, onPick }: { graph: HwGraph; current?:
         {procs.map((n) => (
           <ProcItem key={n.id} n={n} current={current} test={tests[`s:${n.id}`]} onPick={onPick} />
         ))}
-        {!procs.length && <li class="muted">Nessun processor in questo gruppo.</li>}
+        {!procs.length && <li class="muted">{stateFilter === 'all' ? 'Nessun processor in questo gruppo.' : 'Nessun processor con questo stato.'}</li>}
       </ul>
     </>
   );

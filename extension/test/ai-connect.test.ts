@@ -95,3 +95,15 @@ test('impostazioni del modello collegato', () => {
   assert.equal(aiLinkOf(normalizeSettings({ aiUrl: 'x' })), undefined);
   assert.equal(normalizeSettings({}).aiUrl, '');
 });
+
+test('chat: il background apre solo gli indirizzi https delle chat note', async () => {
+  const { isChatUrl } = await import('../src/model/chat-sites.ts');
+  assert.ok(isChatUrl('https://claude.ai/new?q=ciao'));
+  assert.ok(isChatUrl('https://chatgpt.com/?q=x'));
+  assert.ok(isChatUrl('https://gemini.google.com/'));
+  assert.ok(!isChatUrl('http://claude.ai/new'));
+  assert.ok(!isChatUrl('https://claude.ai.example.com/'));
+  assert.ok(!isChatUrl('https://evil.test/?u=https://claude.ai'));
+  assert.ok(!isChatUrl('javascript:alert(1)'));
+  assert.ok(!isChatUrl('non è un indirizzo'));
+});

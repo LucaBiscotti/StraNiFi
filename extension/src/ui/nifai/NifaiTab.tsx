@@ -11,6 +11,7 @@ import type { Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
 import { shortType } from '../../nifi/types.ts';
 import { SyncBar } from '../SyncBar.tsx';
+import { LogButton } from '../LogButton.tsx';
 import { AiSend } from './AiSend.tsx';
 
 interface Props {
@@ -273,11 +274,7 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
         <button class="btn" onClick={onBack}>
           ← Boring stuff
         </button>
-        <div class="warnings">
-          {plan.warnings.map((w, i) => (
-            <div key={i}>{w}</div>
-          ))}
-        </div>
+        <LogButton warnings={plan.warnings} />
         <SyncBar draft={draft} plan={plan} update={update} api={api} adapter={adapter} info={info} disabled={!plan.components.length} />
       </div>
     </>

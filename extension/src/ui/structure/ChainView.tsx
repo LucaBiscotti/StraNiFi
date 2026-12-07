@@ -35,6 +35,8 @@ export interface ChainCtx {
   onToggleGroup: (uid: string, open: boolean) => void;
   /** Stato su NiFi dei processor, per id NiFi (assente se l'opzione è spenta o il flusso non è su NiFi). */
   runStates?: Map<string, ShownState>;
+  /** Processor disabilitati su NiFi ridotti a una riga, senza note (restano al loro posto nella catena). */
+  hideDisabled?: boolean;
 }
 
 const RUN_SYMBOL: Record<ShownState, { sym: string; title: string }> = {
@@ -240,6 +242,14 @@ function Card({ node, ctx, notesBelow }: { node: FlowNode; ctx: ChainCtx; notesB
             {x.goto ? ` → ${linkName(ctx.draft, x.goto) ?? '?'}` : ' (fuori: non collegata)'}
           </div>
         ))}
+      </div>
+    );
+  }
+  const id = ctx.draft.bindings[node.uid];
+  if (ctx.hideDisabled && id && ctx.runStates?.get(id) === 'disabled') {
+    return (
+      <div class={'card disabled-min' + (sel ? ' sel' : '')} onClick={click} data-uid={node.uid} title="Disabilitato su NiFi (nascosto: si mostra dalle impostazioni o con ⊘ accanto allo zoom)">
+        <span class="name">⊘ {node.name}</span>
       </div>
     );
   }

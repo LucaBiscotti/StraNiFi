@@ -399,7 +399,8 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
             bundle: def.bundle,
             name: `Esempio ${i + 1}`,
             position: { x: -960, y: i * 160 },
-            config: { properties: generatorProps(sample, i, def.propertyDescriptors), schedulingPeriod: '1 day' },
+            // in cluster ogni nodo eseguirebbe il generatore: un campione diventerebbe una copia per nodo
+            config: { properties: generatorProps(sample, i, def.propertyDescriptors), schedulingPeriod: '1 day', executionNode: 'PRIMARY' },
           },
         });
         if (sample.encoding === 'base64')
@@ -509,8 +510,8 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
       if (count > 0) {
         const list = (await listQueue(api, connId)).slice(0, SHOWN_PER_EXIT);
         for (const f of list) {
-          const { attributes, size } = await flowFileAttributes(api, connId, f.uuid);
-          ex.flowfiles.push({ uuid: f.uuid, size, attributes, ...(await flowFileContent(api, connId, f.uuid, size)) });
+          const { attributes, size } = await flowFileAttributes(api, connId, f.uuid, f.clusterNodeId);
+          ex.flowfiles.push({ uuid: f.uuid, size, attributes, ...(await flowFileContent(api, connId, f.uuid, size, undefined, f.clusterNodeId)) });
         }
       }
       result.exits.push(ex);

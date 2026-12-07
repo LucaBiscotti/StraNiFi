@@ -8,8 +8,9 @@ un'organizzazione. I riferimenti al codice sono relativi a `extension/`.
 
 - StraNiFi agisce **come l'utente** che ha fatto login su NiFi: non ha permessi propri, non conserva credenziali e non
   può fare niente che l'utente non possa fare dall'interfaccia di NiFi. Le policy di NiFi valgono anche per lei.
-- Dal browser chiede **solo** il permesso `storage`. Non ha `host_permissions`, service worker, pagine in background
-  o codice scaricato da internet.
+- Dal browser chiede **solo** il permesso `storage`. Non ha `host_permissions`, pagine in background o codice
+  scaricato da internet. Ha un piccolo script di background che fa una sola cosa: aprire la chat di un'AI in una
+  finestra normale, su richiesta (vedi [2.1](#21-manifest-publicmanifestjson)).
 - Parla **solo** con `/nifi-api` dell'origine in cui è aperta, più due eccezioni che partono solo su richiesta
   dell'utente (vedi [3.3](#33-dati-che-escono-dal-browser)): il Jolt playground e nifAI. nifAI per impostazione
   predefinita copia testo negli appunti; manda richieste a un servizio AI solo se l'utente ne collega uno nelle
@@ -33,6 +34,7 @@ un'organizzazione. I riferimenti al codice sono relativi a `extension/`.
 | `host_permissions` | nessuno | Le chiamate REST sono della stessa origine della pagina: non servono. Senza questo permesso l'estensione non può fare richieste verso altri siti. |
 | `content_scripts.matches` | `https://*/nifi/*`, `http://*/nifi/*` | NiFi può stare su qualsiasi host; il percorso `/nifi/` è quello standard della UI. |
 | `world: "MAIN"` | solo `main-world.js` | Per leggere gruppo aperto e selezione dalla UI 1.x (`window.nf`). |
+| `background` | `background.js` (service worker; in Firefox `background.scripts`) | Solo per nifAI con "Apri la chat in una finestra normale": il content script non può aprire finestre, e da una finestra in incognito `window.open` resterebbe in incognito, senza il login della chat. Accetta un solo messaggio (`stranifi:open-chat-window`) e apre l'URL con `chrome.windows.create({incognito: false})` solo se è `https` verso un host della lista fissa delle chat (`isChatUrl` in `model/chat-sites.ts`: claude.ai, chatgpt.com, gemini.google.com); qualsiasi altro indirizzo viene rifiutato. Non legge pagine, non fa richieste di rete, non tiene stato. |
 | `icons` | file PNG locali | Solo l'icona nella pagina delle estensioni. |
 
 Il pacchetto per **Firefox** (`dist-firefox/`) ha lo stesso manifest con in più `browser_specific_settings`: id
@@ -52,7 +54,8 @@ Conseguenza dei `matches` larghi: su **qualsiasi** sito con un percorso `/nifi/`
   script di NiFi potrebbero leggerlo; sono la stessa pagina di cui ci si fida per il login).
 - **Tastiera e appunti**: l'host ferma la propagazione di `keydown`, `keyup`, `keypress`, `copy`, `cut`, `paste`,
   perché le scorciatoie di NiFi (Canc, Ctrl+A, copia/incolla del canvas) non agiscano sul canvas mentre si scrive in
-  StraNiFi. Esc viene intercettato in cattura solo mentre una finestra di StraNiFi è aperta.
+  StraNiFi. Esc viene intercettato in cattura solo mentre una finestra di StraNiFi è aperta: chiude prima la
+  sottofinestra in primo piano (avvisi, impostazioni, Processor e code…), poi la finestra.
 - **Ponte con il MAIN world** (`bridge.ts` ↔ `main-world.ts`): `CustomEvent` su `window` con payload JSON. Le
   operazioni sono un elenco chiuso e innocuo: leggere il gruppo aperto, leggere la selezione, ricaricare il canvas,
   centrare un componente. Qualsiasi script della pagina può chiamarle o falsificare una risposta: è accettabile
@@ -95,7 +98,7 @@ sovrascrivere.
 | --- | --- | --- | --- |
 | `chrome.storage.local` | `stranifi:draft:<origin>` | La bozza di Processor X: struttura, nomi, property, parametri, servizi, impostazioni delle code, id NiFi legati, JSON/testi di esempio degli editor di Life. | Una per istanza di NiFi. |
 | `chrome.storage.local` | `stranifi:highway:<origin>` | I test di Highway: campioni (contenuto e attributi, anche file binari in base64), property cambiate per il test, output atteso, percorso scelto. | I risultati dei test non vengono salvati, restano in memoria. |
-| `chrome.storage.local` | `stranifi:settings` | Impostazioni: lingua, chiusura automatica, processor recenti, tempo massimo dei test; per nifAI indirizzo, modello e chiave del modello collegato. | La chiave (solo per un servizio interno che la chiede) è **in chiaro**, come il resto. |
+| `chrome.storage.local` | `stranifi:settings` | Impostazioni: lingua, chiusura automatica, processor recenti, tempo massimo dei test, stato sui box, processor disabilitati nascosti; per nifAI come aprire la chat e indirizzo, modello e chiave del modello collegato. | La chiave (solo per un servizio interno che la chiede) è **in chiaro**, come il resto. |
 | `chrome.storage.local` | `stranifi:typedefs:<origin>` | Solo con il catalogo di riserva: descrizioni dei tipi lette da NiFi (property, relationship, scheduling di default). | Nessun dato del flusso: le stesse informazioni della documentazione dei componenti. |
 | `localStorage` della pagina di NiFi | `stranifi:structure-zoom` | Livello di zoom di Structure. | Leggibile da NiFi; nessun dato sensibile. |
 | `localStorage` della pagina di NiFi | `stranifi:structure-open-groups` | Id interni (della bozza) dei process group aperti in Structure. | Leggibile da NiFi; nessun dato sensibile. |
@@ -128,7 +131,10 @@ al profilo. Si cancella disinstallando l'estensione; "Svuota" / "Nuova bozza" so
   - **Apri in Claude / ChatGPT / Gemini**: copia e apre `https://claude.ai/new?q=…`, `https://chatgpt.com/?q=…` o
     `https://gemini.google.com/?q=…` in una scheda nuova (`window.open` con `noopener`), con il testo nell'indirizzo
     se non supera 8000 caratteri. Il testo
-    arriva al server di quel servizio (come se lo si incollasse) e **resta nella cronologia** del browser;
+    arriva al server di quel servizio (come se lo si incollasse) e **resta nella cronologia** del browser.
+    L'impostazione "Come aprire la chat" sceglie dove: scheda nuova (predefinito), **finestra normale** (tramite lo
+    script di background; da una finestra in incognito serve che l'estensione sia abilitata in incognito, e la chat
+    finisce nella cronologia della finestra normale) oppure **solo il collegamento**, da copiare e aprire a mano;
   - **modello collegato** (`model/ai-connect.ts`): una `POST /v1/chat/completions` (formato OpenAI) all'indirizzo
     scritto nelle impostazioni, con la chiave in `Authorization: Bearer` solo se è stata indicata. La richiesta parte
     dal content script con il `fetch` della pagina (`pageFetch`, come per NiFi): ha l'origine di NiFi, quindi il
@@ -211,7 +217,7 @@ Highway non tocca il flusso vero, ma **esegue davvero i processor** su una copia
 | Letture esterne | Chi consuma (`Get*`, `Consume*`, `List*`, `Fetch*`, `Listen*`, …) viene segnalato. | Un consumer copiato con le stesse impostazioni (es. `ConsumeKafka` con lo stesso group id, `GetFile` che cancella i file letti) **sottrae dati al flusso vero**. |
 | Campioni | Contenuto inviato con `GenerateFlowFile`, con `${` trasformato in `$${`: l'Expression Language nel contenuto non viene valutato. I file binari viaggiano in base64 e un `EncodeContent` li decodifica nel gruppo temporaneo. | I **valori degli attributi** diventano property dinamiche del generatore e passano per l'Expression Language di NiFi (`${now()}` funziona; un valore che contiene `${…}` viene interpretato). |
 | "Prendi dalla coda in ingresso" | Legge fino a 5 flowfile da una coda vera senza toglierli (listing + lettura del contenuto). | Richiede il permesso di vedere i dati in NiFi; i campioni vengono **salvati** nel test (rischio R2). |
-| Lettura dei risultati | Attributi e contenuto fino a 1 MB per flowfile, al massimo 20 flowfile per uscita, bulletin filtrati per i componenti copiati. | Il contenuto letto resta in memoria nella finestra. |
+| Lettura dei risultati | Attributi e contenuto fino a 1 MB per flowfile, al massimo 20 flowfile per uscita, bulletin filtrati per i componenti copiati. In un cluster ogni lettura indica il nodo che ha il flowfile (`clusterNodeId`) e i generatori dei campioni girano solo sul nodo primario. | Il contenuto letto resta in memoria nella finestra. |
 | Property per il test | Le property cambiate "solo per il test" valgono solo nella copia. **Salva nel processor** le scrive sul processor vero, solo se è fermo (pulsante esplicito, nessuna scrittura automatica). | Un valore sensibile scritto qui resta nel test salvato (come R1). |
 | Pulizia | Alla fine: stop, svuotamento delle code, cancellazione del gruppo (con tentativi ripetuti). I gruppi rimasti da prove interrotte vengono segnalati e si rimuovono con un clic. Tempo massimo configurabile (default 30 s, minimo 5 s) e "Interrompi". | Se il browser si chiude durante un test, il gruppo temporaneo resta sul canvas fino alla prossima apertura di Highway. |
 

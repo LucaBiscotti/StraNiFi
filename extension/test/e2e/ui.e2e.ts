@@ -142,8 +142,9 @@ try {
   const cards = await page.$$($('.card'));
   console.log('box nella bozza:', cards.length);
 
-  const warnings = await page.$$eval($('.warnings div'), (d) => d.map((x) => x.textContent));
-  console.log('avvisi:', warnings);
+  // avvisi: il numero sul pulsante "⚠ Avvisi" (la finestra li elenca per intero)
+  const warnings = await page.$$eval($('.log-btn .badge'), (d) => d.map((x) => x.textContent));
+  console.log('avvisi:', warnings[0] ?? '0');
 
   // Crea: anteprima delle operazioni, poi conferma
   const confirmSync = async (shot: string) => {

@@ -82,10 +82,11 @@ stringhe JSON, così attraversano il confine tra i due mondi senza problemi di c
 extension/
 ├─ public/manifest.json       manifest MV3 (copiato in dist/ e, con le aggiunte per Firefox, in dist-firefox/)
 ├─ public/icons/              icone dell'estensione (16, 32, 48, 128 px), generate da tools/make-icons.ts
-├─ build.mjs                  esbuild: due bundle IIFE (content.js, main-world.js); --package scrive gli zip in release/
+├─ build.mjs                  esbuild: tre bundle IIFE (content.js, main-world.js, background.js); --package scrive gli zip in release/
 ├─ src/
 │  ├─ content.tsx             avvio
 │  ├─ main-world.ts           lato MAIN world del ponte
+│  ├─ background.ts           apre la chat di un'AI in una finestra normale (solo URL di model/chat-sites.ts)
 │  ├─ bridge.ts               lato content script del ponte
 │  ├─ storage.ts              bozze e test in chrome.storage.local
 │  ├─ settings.ts             impostazioni (lingua, chiusura automatica, Highway)
@@ -309,7 +310,9 @@ Nell'interfaccia italiana si chiama **Autostrade** (in inglese **Highway**); nel
   4. aspetta che tutto sia valido, avvia, esegue i generatori una volta (Run Once), poi controlla lo stato fino a:
      tutti usciti, fermo da 4 s, massimo raggiunto, tempo scaduto o "Interrompi";
   5. ferma il gruppo, legge le code di cattura (attributi e contenuto fino a 1 MB, al massimo 20 flowfile per
-     uscita), le code rimaste piene e i bulletin dei componenti copiati;
+     uscita), le code rimaste piene e i bulletin dei componenti copiati. In un cluster le letture dei flowfile
+     passano il `clusterNodeId` restituito dal listing (NiFi lo richiede) e i generatori hanno
+     `executionNode: PRIMARY`, così ogni campione nasce una volta sola;
   6. ferma, svuota e cancella il gruppo temporaneo (con tentativi ripetuti), a meno che l'utente chieda di tenerlo.
 - `evaluate` confronta il risultato con l'output atteso (conteggi per uscita, attributi, contenuto).
 
@@ -326,6 +329,10 @@ appunti, chat di Claude, ChatGPT o Gemini aperta con la richiesta nell'indirizzo
 il modello collegato nelle impostazioni (`askModel` in `model/ai-connect.ts`, con il `pageFetch` di `nifi/api.ts`
 così la richiesta ha l'origine di NiFi anche su Firefox). La risposta del modello finisce nella stessa casella del
 copia e incolla e un `useEffect` la controlla dopo il ridisegno, quando la bozza ha già gli id brevi appena salvati.
+La chat si apre secondo l'impostazione `aiOpen`: `tab` (`window.open`), `window` (messaggio a `background.ts`, che
+apre una finestra normale anche da una finestra in incognito, solo per gli URL accettati da `isChatUrl` in
+`model/chat-sites.ts`, modulo senza dipendenze perché il bundle di background resti minimo) o `link` (il collegamento
+in una casella da copiare).
 
 ```
  bozza ──exportAi(scope, anonymize)──► { doc, text, ai } ──buildPrompt──► appunti
@@ -373,7 +380,11 @@ risposta senza modifiche, con e senza anonimizzazione; la bozza e il piano devon
 - Le schede di Processor X ricevono `draft`, `plan` e `update`; `SyncBar` prepara ed esegue la sincronizzazione.
 - `HighwayDialog` è indipendente dalla bozza: legge il process group aperto.
 - Esc: un listener in fase di cattura su `window` chiude solo la finestra di StraNiFi e non lascia arrivare l'evento
-  a NiFi (che altrimenti uscirebbe dal process group).
+  a NiFi (che altrimenti uscirebbe dal process group). Le sottofinestre (avvisi, impostazioni, Processor e code,
+  anteprima, scelta del tipo) montano `<EscClose>`, che le mette in una pila (`pushSubWindow` in `ui/dialog.ts`):
+  Esc chiude prima quella in cima e solo a pila vuota la finestra.
+- Errori e avvisi delle schede passano da `LogButton`: il primo errore resta in vista, il resto sta in una finestra
+  aperta dal pulsante **⚠ Avvisi**, con il numero sul pulsante.
 - Structure ha uno zoom (CSS `zoom` sul disegno, salvato in `localStorage`); i collegamenti a gomito dei rami
   (`BranchWires`) vengono misurati sul DOM e riportati alle coordinate del disegno.
 

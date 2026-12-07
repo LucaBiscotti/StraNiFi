@@ -27,6 +27,10 @@
   - [x] process group compattati nel disegno (clic per aprirli, apri/compatta tutti), aperti da soli quando li crei nella bozza
   - [x] stato su NiFi sui box dei processor (▶ ■ ⊘ ⚠), aggiornato ogni 15 s, disattivabile nelle impostazioni
   - [x] "☑ Processor e code": checklist per avviare, fermare, abilitare e disabilitare i processor e per svuotare le code scelte
+  - [x] processor disabilitati nascosti (⊘ accanto allo zoom o impostazione), anche in Processor e code e in Autostrade (filtro per stato)
+  - [x] "⚠ Avvisi": errori e avvisi in una finestra, con il numero sul pulsante; Esc chiude solo la sottofinestra in cima
+  - [x] nifAI con NiFi in incognito: chat in una finestra normale o solo il collegamento da copiare
+  - [x] Autostrade in cluster: lettura dei flowfile con il nodo (`clusterNodeId`), generatori solo sul primario
   - [x] code che girano al largo: se una connessione passerebbe sopra a un componente (anche uno fuori dalla bozza) prende delle pieghe lungo i corridoi liberi; vale per Riallinea e per la creazione
 - [x] **Modifica dei flussi esistenti**
   - [x] "Importa dal canvas": process group aperto, process group selezionato o solo i componenti selezionati
