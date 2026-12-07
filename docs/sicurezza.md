@@ -98,6 +98,7 @@ sovrascrivere.
 | `chrome.storage.local` | `stranifi:settings` | Impostazioni: lingua, chiusura automatica, processor recenti, tempo massimo dei test; per nifAI indirizzo, modello e chiave del modello collegato. | La chiave (solo per un servizio interno che la chiede) è **in chiaro**, come il resto. |
 | `chrome.storage.local` | `stranifi:typedefs:<origin>` | Solo con il catalogo di riserva: descrizioni dei tipi lette da NiFi (property, relationship, scheduling di default). | Nessun dato del flusso: le stesse informazioni della documentazione dei componenti. |
 | `localStorage` della pagina di NiFi | `stranifi:structure-zoom` | Livello di zoom di Structure. | Leggibile da NiFi; nessun dato sensibile. |
+| `localStorage` della pagina di NiFi | `stranifi:structure-open-groups` | Id interni (della bozza) dei process group aperti in Structure. | Leggibile da NiFi; nessun dato sensibile. |
 
 `chrome.storage.local` è riservato all'estensione (né i siti né le altre estensioni lo leggono), non viene
 sincronizzato tra dispositivi e **non è cifrato**: sta nel profilo del browser sul disco, leggibile da chi ha accesso
@@ -189,6 +190,14 @@ La sincronizzazione (`model/sync.ts`) è progettata per non fare danni anche qua
     utenti possono vedere il gruppo per qualche istante. Se la pagina si chiude a metà, il gruppo resta e viene tolto
     alla lettura successiva. Ogni tipo si legge una volta sola per istanza NiFi; dove un processor di quel tipo esiste
     già (import dal canvas, Highway) lo si legge senza creare niente.
+
+13. **Processor e code** (Structure): avvio, arresto, abilitazione, disabilitazione e svuotamento delle code partono
+    al clic, **senza anteprima** e senza passare dalla bozza, come le azioni dirette di NiFi. Agiscono solo sui
+    processor e sulle connessioni del process group legato (o dei componenti legati, se la bozza ne copre solo
+    alcuni) e solo su quelli spuntati. L'avvio e lo svuotamento chiedono conferma; lo svuotamento elimina i flowfile
+    per sempre. Servono i permessi di NiFi sui componenti, altrimenti NiFi rifiuta.
+14. **Stato sui box**: con l'opzione attiva, Structure legge ogni 15 secondi lo stato del gruppo legato
+    (`GET /flow/process-groups/{id}/status?recursive=true`, sola lettura). Si spegne dalle impostazioni.
 
 ## 5. Highway
 

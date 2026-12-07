@@ -24,6 +24,9 @@
   - [x] regole per le relationship con l'elenco di chi le segue: togli la spunta per fare un'eccezione; gestori compressi
   - [x] all'import le regole usano il gestore che il flusso ha già (niente "Errori" doppione) e le scelte uguali alle regole risultano "segue la regola"
   - [x] "⟲ Riallinea": rimette in ordine sul canvas di NiFi i componenti di un flusso collegato (solo posizioni)
+  - [x] process group compattati nel disegno (clic per aprirli, apri/compatta tutti), aperti da soli quando li crei nella bozza
+  - [x] stato su NiFi sui box dei processor (▶ ■ ⊘ ⚠), aggiornato ogni 15 s, disattivabile nelle impostazioni
+  - [x] "☑ Processor e code": checklist per avviare, fermare, abilitare e disabilitare i processor e per svuotare le code scelte
   - [x] code che girano al largo: se una connessione passerebbe sopra a un componente (anche uno fuori dalla bozza) prende delle pieghe lungo i corridoi liberi; vale per Riallinea e per la creazione
 - [x] **Modifica dei flussi esistenti**
   - [x] "Importa dal canvas": process group aperto, process group selezionato o solo i componenti selezionati

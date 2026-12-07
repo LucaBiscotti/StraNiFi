@@ -14,6 +14,7 @@ tutte le istanze di NiFi aperte in quel browser:
 | --- | --- |
 | **Lingua** | italiano o inglese; cambia subito, senza ricaricare |
 | **Chiudi Processor X dopo una creazione o un aggiornamento riusciti** | la finestra si chiude da sola e resta il canvas con il risultato |
+| **Structure: mostra sui processor lo stato su NiFi** | simbolo dello stato (▶ ■ ⊘ ⚠) sui box dei processor già su NiFi, aggiornato ogni 15 s; attiva di default |
 | **Autostrade: processor provati di recente in cima all'elenco** | quanti (0 = nessuno) |
 | **Autostrade: tempo massimo di un test nuovo** | in secondi; ogni test può poi cambiarlo |
 | **nifAI: modello AI collegato** | facoltativo: indirizzo, modello e (solo se serve) chiave di un modello AI locale o aziendale, vedi [§1.8](#18-nifai-farsi-aiutare-da-unai) |
@@ -128,10 +129,28 @@ Nelle property si possono usare dei segnaposto, sostituiti alla creazione:
 
 Lo schema in cima all'editor mostra chi arriva a quale componente, tappa per tappa.
 
-### 1.3 Zoom e Riallinea
+### 1.3 Zoom, process group compattati, stato e code, Riallinea
 
 - **Zoom** della vista di Structure: i pulsanti **−**, **%** (torna al 100%), **+** e **⤢** (adatta alla finestra) in
   basso, oppure **Ctrl + rotellina**. Lo zoom viene ricordato.
+- **Process group compattati**: di default un process group è un box chiuso con il riepilogo del contenuto (es.
+  "4 processor · 1 process group"). Un clic sul box lo apre, **▾ compatta** lo richiude; **▾▣** e **▸▣** accanto
+  allo zoom aprono o compattano tutti i gruppi. Un gruppo creato nella bozza (con **+** o raggruppando) si apre da
+  solo, quelli importati dal canvas partono chiusi. I gruppi aperti vengono ricordati.
+- **Stato su NiFi**: per un flusso già su NiFi, davanti al nome di ogni processor c'è il suo stato: **▶** in
+  esecuzione, **■** fermo, **⊘** disabilitato, **⚠** fermo con configurazione non valida. Si aggiorna ogni 15 secondi;
+  si spegne dalle impostazioni (⚙).
+- **☑ Processor e code** (in basso, solo per un flusso già su NiFi) apre due checklist:
+  - **Processor**: tutti i processor del flusso, anche nei sottogruppi, con il loro stato. Si filtrano per testo o
+    per stato, si spuntano (quelli selezionati in Structure arrivano già spuntati) e si **Avviano**, **Fermano**,
+    **Abilitano** o **Disabilitano**. Ogni pulsante agisce solo su quelli per cui ha senso (Ferma solo gli avviati,
+    Abilita solo i disabilitati); un disabilitato da avviare viene prima abilitato, un avviato da disabilitare
+    prima fermato.
+  - **Code**: le connessioni con il numero di flowfile in coda (di default solo quelle non vuote). Si spuntano quelle
+    da svuotare e **Svuota le selezionate**, con conferma.
+
+  Le azioni partono **subito su NiFi**, senza passare dalla bozza e dall'anteprima. Gli errori dei singoli
+  processor (es. "non valido, NiFi non lo avvia") vengono elencati.
 - **⟲ Riallinea** mette in ordine sul canvas di NiFi i componenti del flusso, come se fossero appena stati creati.
   Le code che passerebbero sopra ad altri componenti (anche componenti non gestiti dalla bozza) vengono fatte girare
   al largo con delle pieghe, quando c'è un percorso libero. Prima chiede conferma indicando quanti componenti e

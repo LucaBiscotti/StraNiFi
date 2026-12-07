@@ -505,4 +505,34 @@ table.attrs tr.changed td.mk, table.attrs tr.changed th { color: #b07d00; }
 table.attrs.all { opacity: .85; }
 .link-btn { font: inherit; font-size: 11px; border: 0; background: none; color: var(--teal); cursor: pointer; padding: 2px 0; }
 pre.content { background: #f4f6f7; border: 1px solid #e3e7ea; border-radius: 3px; padding: 8px; font-size: 12px; max-height: 320px; overflow: auto; margin: 6px 0 0; white-space: pre-wrap; word-break: break-all; font-family: Consolas, "Roboto Mono", monospace; }
+/* Processor e code (Structure) */
+.picker.state-panel { width: 760px; max-height: 80vh; }
+.state-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.state-tabs { display: flex; gap: 6px; margin-top: 10px; }
+.state-filters { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.state-filters input[type=text] { flex: 1; font-size: 13px; padding: 5px 8px; }
+.state-filters label.check { margin: 0; white-space: nowrap; }
+label.check.state-all { margin: 8px 0 0; font-size: 12px; }
+.state-list li { padding: 2px 14px; }
+.state-list li label.check { margin: 0; width: 100%; }
+.state-list .st { font-size: 11px; min-width: 104px; color: var(--muted); }
+.state-list .st-running { color: #1f7a3a; }
+.state-list .st-disabled { color: #a05a00; }
+.state-list .qn { font-size: 12px; min-width: 44px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.state-list .qn.full { color: var(--text); font-weight: 600; }
+.state-list .warn-inline { color: var(--warn); font-size: 11px; }
+.state-actions { border-top: 1px solid var(--line); padding: 10px 12px; }
+.state-buttons { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* Process group compattati in Structure */
+.card.group.collapsed { cursor: pointer; }
+.card.group .grp-toggle { position: absolute; bottom: 4px; right: 6px; border: 0; background: none; color: var(--teal); cursor: pointer; font: inherit; font-size: 12px; padding: 2px 4px; }
+.card.group .grp-toggle:hover { text-decoration: underline; }
+.card.group .grp-sum { font-size: 11px; color: var(--muted); margin-top: 2px; }
+/* Stato su NiFi sui box di Structure */
+.run-st { display: inline-block; min-width: 14px; margin-right: 5px; font-size: 11px; text-align: center; }
+.run-st.running { color: #1f7a3a; }
+.run-st.stopped { color: #b3261e; }
+.run-st.disabled { color: #8a6d3b; }
+.run-st.invalid { color: var(--warn); }
+.run-st.validating { color: var(--muted); }
 `;

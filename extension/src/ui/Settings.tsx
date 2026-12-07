@@ -28,6 +28,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             <input type="checkbox" checked={s.autoClose} onChange={() => saveSettings({ autoClose: !s.autoClose })} />
             Chiudi Processor X dopo una creazione o un aggiornamento riusciti
           </label>
+          <label class="check">
+            <input type="checkbox" checked={s.showRunState} onChange={() => saveSettings({ showRunState: !s.showRunState })} />
+            Structure: mostra sui processor lo stato su NiFi (avviato, fermo, disabilitato)
+          </label>
           <label class="field">
             <span>Autostrade: processor provati di recente in cima all'elenco (0 = nessuno)</span>
             <input type="number" min={0} max={50} value={s.recentCount} onInput={(e) => saveSettings({ recentCount: Number(val(e)) })} />

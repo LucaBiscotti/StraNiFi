@@ -9,6 +9,8 @@ export interface Settings {
   lang: Lang;
   /** Chiude Processor X dopo una creazione o un aggiornamento riusciti. */
   autoClose: boolean;
+  /** Structure: simbolo dello stato su NiFi (avviato, fermo, disabilitato) sui box dei processor. */
+  showRunState: boolean;
   /** Highway: quanti processor provati di recente mettere in cima all'elenco (0 = nessuno). */
   recentCount: number;
   /** Highway: tempo massimo predefinito di un test nuovo, in secondi. */
@@ -21,7 +23,7 @@ export interface Settings {
   aiKey: string;
 }
 
-export const DEFAULT_SETTINGS: Settings = { lang: 'it', autoClose: false, recentCount: 5, defaultTimeoutSec: 30, aiUrl: '', aiModel: '', aiKey: '' };
+export const DEFAULT_SETTINGS: Settings = { lang: 'it', autoClose: false, showRunState: true, recentCount: 5, defaultTimeoutSec: 30, aiUrl: '', aiModel: '', aiKey: '' };
 
 const KEY = 'stranifi:settings';
 
@@ -31,6 +33,7 @@ export function normalizeSettings(raw: unknown): Settings {
   return {
     lang: s.lang === 'en' ? 'en' : 'it',
     autoClose: !!s.autoClose,
+    showRunState: s.showRunState !== false,
     recentCount: Math.max(0, Math.min(50, Math.floor(Number(s.recentCount) || 0))),
     defaultTimeoutSec: Math.max(5, Math.min(600, Math.floor(Number(s.defaultTimeoutSec) || 30))),
     aiUrl: typeof s.aiUrl === 'string' ? s.aiUrl.trim() : '',

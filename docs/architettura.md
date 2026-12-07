@@ -98,6 +98,7 @@ extension/
 │  │  ├─ catalog-details.ts   dettagli dei tipi quando il manifest non c'è
 │  │  ├─ snapshot.ts          "fotografia" di un process group, indipendente dalla versione
 │  │  ├─ queues.ts            elenco, contenuto e svuotamento delle code
+│  │  ├─ run-state.ts         stato dei processor: lettura per un gruppo intero, avvio/arresto/abilitazione
 │  │  └─ types.ts
 │  ├─ model/                  logica pura, testabile senza browser né NiFi (tranne sync, relayout, highway-run)
 │  └─ ui/                     componenti Preact (structure/, life/, boring/, nifai/, highway/)
@@ -148,6 +149,7 @@ bug NIFI-14006.
 | `el-functions.ts` | Catalogo delle funzioni dell'Expression Language di NiFi (categoria, esempio da inserire, descrizione in italiano e in inglese) e ricerca, per il riquadro `ui/life/ElHelp.tsx`. |
 | `jolt-engine.ts` | Motore Jolt in TypeScript (shift, default, remove, cardinality, modify, sort, …) per provare la spec dentro StraNiFi; verificato contro il Jolt di NiFi da `test:jolt`. |
 | `boring.ts`, `avro.ts` | Collegamento dei controller service (anche ereditati dai gruppi superiori), parametri, variabili, impostazioni delle code, schema Avro da un esempio. |
+| `state-rows.ts` | Righe della finestra "Processor e code" di Structure (processor con stato, code con i flowfile) da uno `Snapshot`, anche per una bozza legata solo ad alcuni componenti. |
 | `services-admin.ts` | Servizi a livello di controller: elenco, creazione, modifica, attivazione ed eliminazione immediate (non passano dalla bozza). |
 | `ai-format.ts` | nifAI: bozza ↔ formato compatto `stranifi-ai/1` (esportazione per ambito, import tollerante con errori e suggerimenti, elenco delle modifiche), anonimizzazione reversibile, richieste pronte. |
 | `ai-connect.ts` | nifAI senza copia e incolla: chiamata a un modello collegato con l'API compatibile con OpenAI (Ollama, LM Studio, servizi interni), elenco dei modelli, errori spiegati (CORS, http da https, chiave), link alle chat di Claude, ChatGPT e Gemini. Riceve il `fetch` come parametro. |
