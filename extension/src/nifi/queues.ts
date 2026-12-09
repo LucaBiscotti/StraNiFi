@@ -24,12 +24,20 @@ export interface QueuedFlowFile {
   filename?: string;
   size: number;
   penalized: boolean;
+  /** Nodo del cluster che ha il flowfile (solo in un cluster). */
+  clusterNodeId?: string;
 }
 
 /** Primi flowfile in coda (NiFi ne elenca al massimo 100). */
 export async function listQueue(api: NiFiApi, connId: string): Promise<QueuedFlowFile[]> {
   const r = await asyncRequest(api, `/flowfile-queues/${connId}/listing-requests`, 'listingRequest');
-  return (r.flowFileSummaries ?? []).map((f: any) => ({ uuid: f.uuid, filename: f.filename, size: f.size ?? 0, penalized: !!f.penalized }));
+  return (r.flowFileSummaries ?? []).map((f: any) => ({
+    uuid: f.uuid,
+    filename: f.filename,
+    size: f.size ?? 0,
+    penalized: !!f.penalized,
+    ...(f.clusterNodeId ? { clusterNodeId: f.clusterNodeId } : {}),
+  }));
 }
 
 export async function flowFileAttributes(api: NiFiApi, connId: string, uuid: string): Promise<{ attributes: Record<string, string>; size: number }> {
