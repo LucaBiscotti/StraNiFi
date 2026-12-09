@@ -141,6 +141,38 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
     setZoomRaw(Math.max(0.25, Math.min(1, (el.clientWidth - 64) / w, (el.clientHeight - 60) / h)));
     el.scrollTo(0, 0);
   };
+  /** Trascinando col tasto sinistro la mappa scorre (pan); un trascinamento non deve contare come click. */
+  const dragMoved = useRef(false);
+  const onPanDown = (e: MouseEvent) => {
+    const el = scrollRef.current;
+    if (!el || e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('input,textarea,select,button,a,[contenteditable]')) return;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const sl = el.scrollLeft;
+    const st = el.scrollTop;
+    dragMoved.current = false;
+    const move = (ev: globalThis.MouseEvent) => {
+      const dx = ev.clientX - sx;
+      const dy = ev.clientY - sy;
+      if (!dragMoved.current) {
+        if (Math.abs(dx) + Math.abs(dy) < 5) return;
+        dragMoved.current = true;
+        el.classList.add('panning');
+      }
+      el.scrollLeft = sl - dx;
+      el.scrollTop = st - dy;
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      el.classList.remove('panning');
+      // il click generato dal rilascio arriva subito dopo: lo si ignora una volta
+      setTimeout(() => (dragMoved.current = false), 0);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
   const onWheel = (e: WheelEvent) => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
@@ -322,7 +354,19 @@ Cambiano solo le posizioni.`)) return;
     <>
       <div class="structure">
         <div class="canvas-wrap">
-        <div class="canvas" ref={scrollRef} onClick={() => setSelected([])} onWheel={onWheel}>
+        <div
+          class="canvas"
+          ref={scrollRef}
+          onMouseDown={onPanDown}
+          onClickCapture={(e) => {
+            if (dragMoved.current) {
+              e.stopPropagation();
+              e.preventDefault();
+            }
+          }}
+          onClick={() => setSelected([])}
+          onWheel={onWheel}
+        >
           <div class="canvas-inner" ref={canvasRef} style={{ zoom: String(zoom), minWidth: `${100 / zoom}%` }}>
             <BranchWires root={canvasRef} zoom={zoom} />
             {!draft.chain.length && (
