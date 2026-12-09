@@ -1,6 +1,7 @@
 # Test
 
-StraNiFi ha quattro livelli di test. I primi due non toccano il browser; gli altri parlano con un NiFi vero.
+StraNiFi ha quattro livelli di test. I primi due non toccano il browser; gli altri parlano con un NiFi vero (tranne
+l'e2e del visualizzatore, che usa un NiFi finto).
 
 | Livello | Comando (da `extension/`) | Serve NiFi | Serve un browser | Durata indicativa |
 | --- | --- | --- | --- | --- |
@@ -16,6 +17,7 @@ StraNiFi ha quattro livelli di test. I primi due non toccano il browser; gli alt
 | End-to-end inglese | `npm run test:i18n -- 9443` (o `8443`) | sì | Chrome | ~1 minuto |
 | End-to-end editor | `npm run test:editors -- 9443` (o `8443`) | sì | Chrome | ~1 minuto |
 | End-to-end nifAI | `npm run test:nifai -- 9443` (o `8443`) | sì | Chrome | ~1 minuto |
+| End-to-end visualizzatore | `npm run test:viewer` | no (NiFi finto) | Chrome | pochi secondi |
 
 I test sono file TypeScript eseguiti direttamente da Node 24 (type stripping nativo), con `node:test` e
 `node:assert/strict`: non c'è un framework di test né un passaggio di compilazione.
@@ -40,7 +42,7 @@ richieste vanno a `localhost`: non copiare questa impostazione in codice che par
 
 ## 2. Unit (`npm test`)
 
-`node --test "test/**/*.test.ts"`: 106 test in dieci file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
+`node --test "test/**/*.test.ts"`: 122 test in dodici file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
 `src/i18n/`. Nessuna rete, nessun DOM. Il catalogo dei processor è finto (`CatalogLike` con poche relationship per
 tipo).
 
@@ -55,6 +57,8 @@ tipo).
 | `life.test.ts` | 4 | Scheduling da testo libero e ritorno, condizioni di RouteOnAttribute ↔ EL, link del Jolt playground andata e ritorno. |
 | `ai-format.test.ts` | 19 | nifAI: esportazione compatta (niente UUID né valori predefiniti, id brevi in ordine), giro completo bozza → documento → bozza senza modifiche, modifiche fatte dall'AI (property, processor nuovi e tolti), id sconosciuti o di un'altra bozza, id doppi, valori sensibili, JSON con testo intorno, commenti e virgole in più, suggerimenti per gli errori di battitura, `goto` e gestori, anonimizzazione e ritorno dei valori veri, `maskSample`, ambito di un process group e di alcuni processor, rami di RouteOnAttribute, richieste pronte, richiesta e risposta di Life, pacchetto di debug di Highway. |
 | `ai-connect.test.ts` | 7 | Modello collegato con un `fetch` finto: indirizzo base (`/v1` aggiunto), http bloccato da una pagina https tranne localhost, richiesta in formato OpenAI con la chiave solo se c'è, risposta interrotta per lunghezza, errori spiegati (rete e CORS, chiave, modello mancante, risposta non JSON, interruzione), elenco dei modelli nei formati OpenAI e Ollama, link alle chat con la richiesta solo se non è troppo lunga, impostazioni. |
+| `parquet.test.ts` | 6 | Lettore Parquet su file costruiti da `test/helpers/parquet-writer.ts` (uno scrittore minimo che segue la specifica: Thrift compact, pagine v1 e v2, dizionario, livelli RLE e bit-packed, DELTA_BINARY_PACKED, snappy e gzip): nulli, decimali, timestamp (anche in microsecondi), date, UUID, liste a tre e due livelli, mappe, più pagine e più gruppi di righe, limite di righe, compressione non supportata, snappy e LZ4. |
+| `viewer.test.ts` | 10 | Visualizzatore: file Avro (schema incorporato, null/deflate/snappy, unioni, array, mappe, enum, tipi logici, marcatore rovinato), riconoscimento del formato, codifiche, JSON indentato senza perdere i numeri lunghi, XML indentato, CSV (separatore, virgolette, intestazione), tabelle e testo per Excel, esadecimale, righe spezzate, ricerca (maiuscole, parola intera, regex), nomi da scaricare e tipi sicuri per una scheda nuova, `ref` di NiFi 1.x e 2.x (coda e provenance) e flowfile vicini. |
 | `life-helpers.test.ts` | 9 | Gruppi di property, aggiornamento da NiFi senza perdere le modifiche locali, JsonPath (percorsi, valutazione, liste e oggetti che richiedono Return Type json), UpdateAttribute valori ↔ EL, nomi delle property di Jolt in 1.x e 2.x, dipendenze tra property. Custom Text di GenerateFlowFile tra le property principali; catalogo delle funzioni EL (niente doppioni, testi nelle due lingue) e ricerca in italiano e in inglese. |
 
 ### Gli aiuti di `import.test.ts`
@@ -200,6 +204,7 @@ Per vedere il browser durante la prova, cambiare temporaneamente `headless: true
 | `firefox.e2e.ts` | `npm run test:firefox -- 9443` (o `8443`) | Firefox con `dist-firefox/` installata come estensione temporanea: pulsanti nella barra, catalogo letto con la `fetch` della pagina, picker dei processor; sulla 1.x anche il ponte verso il MAIN world. Non crea niente. |
 | `i18n.e2e.ts` | `npm run test:i18n -- 9443` (o `8443`) | Controlla i tooltip dei pulsanti nella barra (solo il nome, "Autostrade" in italiano e "Highway" in inglese, nessun `title` del browser). Passa a English dalle impostazioni, costruisce una bozza di quattro processor (GenerateFlowFile, EvaluateJsonPath, RouteOnAttribute, UpdateAttribute), apre Structure, Life, Boring stuff, nifAI (con il documento, l'ambito "alcuni processor" e una risposta sbagliata, per vedere il suggerimento in inglese) e Autostrade e fa uno screenshot di ognuna (`en-*`); in Life passa da un processor all'altro, aggiunge una regola a RouteOnAttribute, apre le funzioni dell'Expression Language e "Get help from the AI" (`en-life-*`). Stampa i testi visibili, comprese le voci delle tendine, che sembrano ancora italiani (da guardare, non fanno fallire il test) e controlla che si torni all'italiano. Non crea niente su NiFi. |
 | `nifai.e2e.ts` | `npm run test:nifai -- 9443` (o `8443`) | Solo sulla bozza, niente su NiFi. Costruisce GenerateFlowFile → JoltTransformJSON → UpdateAttribute, apre nifAI, controlla il documento (id brevi, niente UUID), copia la richiesta e la legge dagli appunti (Chrome con i permessi degli appunti concessi). Incolla una risposta con del testo intorno (un processor rinominato con una property nuova, un LogAttribute aggiunto): **Controlla** elenca le modifiche, **Carica nella bozza** le porta in Structure. Poi una risposta con un tipo sbagliato (`LogAtribute`): errore con "Intendevi…?" e niente caricamento. In Life, "Fatti aiutare dall'AI" su JoltTransformJSON: richiesta con l'esempio, risposta con la spec, **Applica al processor** e l'editor Jolt dice "uguale all'atteso". Poi un finto server compatibile con OpenAI (come Ollama) fatto partire dal test: nelle impostazioni **Prova la connessione** trova il modello e lo sceglie, **Invia a mock-ai** manda la richiesta (con l'origine della pagina di NiFi, come serve a `OLLAMA_ORIGINS`) e la risposta compare già controllata; **Apri in Claude** apre la scheda della chat (il dominio è dirottato su una porta chiusa con `--host-resolver-rules`, così il test non esce su internet). In Life la risposta arriva dal finto modello. Screenshot `ai-*`. |
+| `viewer.e2e.ts` | `npm run test:viewer` | Non serve NiFi: il test fa partire un **NiFi finto** (server HTTP locale con `/nifi-api/flow/about`, coda con sei flowfile, provenance, pagine `/nifi-content-viewer/` e `/nifi/`). Sulla pagina della 1.x: JSON indentato con il numero a 20 cifre intatto, attributi e dettagli, Ctrl+F (conteggio, Invio, **Aa**, regex), **Copia tutto** e Ctrl+A / Ctrl+C letti dagli appunti, clic su un attributo; con **▶** Parquet (tabella, dettaglio della riga, schema, JSON; l'indirizzo segue il flowfile), CSV (tabella e ricerca nelle righe), gzip con JSON a righe, immagine, XML indentato, Ctrl+G; **Visualizzatore di NiFi** e ritorno. Sulla rotta `#/content-viewer` della 2.x un contenuto di provenance con gli attributi prima/dopo. Screenshot `viewer-*`. |
 | `editors.e2e.ts` | `npm run test:editors -- 9443` (o `8443`) | Solo sulla bozza, niente su NiFi. RouteOnAttribute: da un confronto senza valore ("esiste") a uno con valore e ritorno, poi una seconda condizione. UpdateAttribute: "espressione" scelta da ogni altra modalità. Funzioni EL: ricerca ("maiuscol") e **Inserisci** al cursore dentro `${filename}`. Rami: regola tolta in Life (ramo senza relationship), rimessa (torna nello stesso ramo), relationship aggiunta e tolta dal menu sull'etichetta, menu che si chiude cliccando fuori. Screenshot `ed-*`. |
 
 ## 6. Cosa resta su NiFi

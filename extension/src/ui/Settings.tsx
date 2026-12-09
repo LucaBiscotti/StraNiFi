@@ -28,6 +28,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             <input type="checkbox" checked={s.autoClose} onChange={() => saveSettings({ autoClose: !s.autoClose })} />
             Chiudi Processor X dopo una creazione o un aggiornamento riusciti
           </label>
+          <label class="check">
+            <input type="checkbox" checked={s.viewer} onChange={() => saveSettings({ viewer: !s.viewer })} />
+            Apri "View content" di NiFi con il visualizzatore di StraNiFi (ricerca, attributi, Parquet e Avro leggibili)
+          </label>
           <label class="field">
             <span>Autostrade: processor provati di recente in cima all'elenco (0 = nessuno)</span>
             <input type="number" min={0} max={50} value={s.recentCount} onInput={(e) => saveSettings({ recentCount: Number(val(e)) })} />

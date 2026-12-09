@@ -14,6 +14,7 @@ is available in Italian or English (⚙ → Lingua / Language).
   - *Boring stuff*: controller services (of the flow, of parent groups and of the controller), parameters, variables (NiFi 1.x), Avro schemas from a sample payload, queue strategies.
   - *nifAI*: the flow in a compact format for any AI assistant (about 90% shorter than NiFi's JSON), with ready-made prompts and optional anonymization. The pasted answer is checked (errors with suggestions, list of changes) and loaded into the draft. Also available in Life ("Get help from the AI" on a processor) and in Highway ("Ask the AI why it does not work"). No extra subscriptions: copy and paste into the chat you already use, open Claude, ChatGPT or Gemini with the prompt already filled in, or connect a local or company model (Ollama, LM Studio, any OpenAI-compatible service) that answers on its own.
 - **Highway** (Autostrade in the Italian UI): test a single processor with simulated input, or a section of a flow (start, end, exclusions, number of flowfiles), with preset expected output and test suites you can rerun together.
+- **Content viewer**: NiFi's "View content" (queues and provenance) opens in StraNiFi's viewer instead: formatted JSON and XML, tables for CSV, Parquet, Avro and JSON lines, gzip decompressed on the fly, a real Ctrl+F (highlights, count, case, whole word, regex), copy everything to paste into Notepad++ or Excel, open in a tab or download, the flowfile attributes in a collapsible panel, and previous/next flowfile of the same queue.
 
 Processor X also edits existing flows: select a process group on the canvas (or some components, or nothing for the
 open group) and press **Import from canvas**. From there you change structure and properties, and **Apply changes**
@@ -70,6 +71,7 @@ npm run test:e2e2 -- 8443      # Chrome + extension on NiFi 2.x
 npm run test:firefox -- 8443   # Firefox + extension (9443 or 8443)
 npm run test:i18n -- 9443      # English interface: reports text still in Italian
 npm run test:editors -- 9443   # Life editors (RouteOnAttribute, UpdateAttribute, EL functions) and Structure branches
+npm run test:viewer            # content viewer in Chrome against a fake NiFi (no Docker needed)
 ```
 
 Details in [docs/test.md](docs/test.md).

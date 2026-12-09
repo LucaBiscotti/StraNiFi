@@ -20,7 +20,8 @@
     "test:editors": "node build.mjs && node test/e2e/editors.e2e.ts",
     "test:firefox": "node build.mjs && node test/e2e/firefox.e2e.ts",
     "test:ai": "node test/integration/ai.int.ts",
-    "test:nifai": "node build.mjs && node test/e2e/nifai.e2e.ts"
+    "test:nifai": "node build.mjs && node test/e2e/nifai.e2e.ts",
+    "test:viewer": "node build.mjs && node test/e2e/viewer.e2e.ts"
   },
   "license": "UNLICENSED",
   "dependencies": {

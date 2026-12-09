@@ -17,6 +17,7 @@ tutte le istanze di NiFi aperte in quel browser:
 | **Autostrade: processor provati di recente in cima all'elenco** | quanti (0 = nessuno) |
 | **Autostrade: tempo massimo di un test nuovo** | in secondi; ogni test può poi cambiarlo |
 | **nifAI: modello AI collegato** | facoltativo: indirizzo, modello e (solo se serve) chiave di un modello AI locale o aziendale, vedi [§1.8](#18-nifai-farsi-aiutare-da-unai) |
+| **Apri "View content" di NiFi con il visualizzatore di StraNiFi** | acceso: il contenuto dei flowfile si apre subito con StraNiFi; spento: solo il bottone **Apri con StraNiFi**, vedi [§3](#3-contenuto-dei-flowfile-view-content) |
 
 ## 1. Processor X
 
@@ -409,7 +410,58 @@ La vista **SUITE** elenca i test salvati nel process group aperto (SINGLE e FLOW
 l'altro e mostra l'esito di ognuno (✓ riuscito, ✗ controlli falliti, ⚠ errore); **Apri** porta al test. Comodo dopo una
 modifica al flusso, per vedere che i casi di prima funzionano ancora.
 
-## 3. Domande frequenti
+## 3. Contenuto dei flowfile ("View content")
+
+Quando in NiFi apri il contenuto di un flowfile (dalla lista di una coda, **View content**, o dalla provenance), al
+posto del visualizzatore di NiFi compare quello di StraNiFi, sulla 1.x e sulla 2.x. In alto a destra
+**Visualizzatore di NiFi** lo nasconde e lascia il bottone **Apri con StraNiFi** per tornarci. Dalle impostazioni (⚙)
+si può partire sempre dal visualizzatore di NiFi, con il solo bottone.
+
+**Formati.** StraNiFi riconosce il formato dai byte, dall'attributo `mime.type` e dal nome del file, e sceglie la vista:
+
+| Contenuto | Viste |
+| --- | --- |
+| JSON | **Formattato** (indentato; i numeri lunghi restano esatti), **Originale**, **Esadecimale** |
+| JSON a righe (NDJSON) | **Formattato**, **Tabella** (una riga per oggetto), **Originale** |
+| XML | **Formattato** (indentato), **Originale** |
+| CSV | **Tabella** (separatore automatico o scelto: virgola, punto e virgola, tab, barra), **Testo** |
+| Parquet | **Tabella**, **JSON** (i record), **Schema** (con righe, gruppi, compressione, metadati) |
+| Avro (con lo schema incorporato) | **Tabella**, **JSON**, **Schema** |
+| gzip | decompresso al volo, poi come il contenuto che c'è dentro |
+| immagini, PDF | l'immagine (clic per le dimensioni reali), il PDF |
+| altro testo, binario | **Testo**, **Esadecimale** |
+
+Per i testi si può cambiare la **codifica** (UTF-8, Latin-1, UTF-16) e attivare **A capo**. Parquet si legge senza
+compressione o con SNAPPY, GZIP, LZ4; con ZSTD o BROTLI compare un messaggio e resta la vista esadecimale. Avro senza
+compressione, deflate o snappy. Parquet e Avro mostrano al massimo 100.000 righe. Sopra i 50 MB StraNiFi chiede prima
+di caricare il contenuto.
+
+**Cercare.** **Ctrl+F** (o **Cerca**) apre la ricerca: tutte le occorrenze evidenziate, il conteggio, **Invio** /
+**F3** alla successiva, **Maiusc+Invio** alla precedente, e i pulsanti **Aa** (maiuscole), **ab** (parola intera),
+**.\*** (espressione regolare). Cerca in tutto il contenuto, anche nelle righe non ancora visibili. Nella tabella
+evidenzia le righe che contengono il testo; **solo righe trovate** nasconde le altre. **Ctrl+G** porta a una riga.
+**Esc** chiude la ricerca.
+
+**Copiare e aprire altrove.**
+
+- **Copia tutto** (oppure **Ctrl+A** e poi **Ctrl+C**) mette negli appunti tutto quello che mostra la vista: il testo
+  formattato, il JSON dei record, la tabella separata da tab (si incolla in Excel). Poi lo incolli in Notepad++ o dove
+  vuoi con **Ctrl+V**, senza salvare un file. Un'estensione del browser non può avviare Notepad++ da sola.
+- **Apri in una scheda** apre la vista in una scheda del browser: immagini e PDF nel loro formato, il JSON con il
+  visualizzatore JSON del browser, il resto come testo.
+- **Scarica** salva il contenuto originale con l'estensione giusta; **Scarica questa vista** salva quello che vedi
+  (JSON formattato, tabella come CSV, schema…).
+
+**Attributi.** Il pannello a destra (**Attributi**) mostra gli attributi del flowfile, i principali in cima
+(`filename`, `path`, `mime.type`, `uuid`…). Si filtra per nome o valore, un clic su un valore (o su un nome) lo copia,
+**JSON** e **Testo** copiano tutti gli attributi. **⇤** lo allarga, **×** lo chiude. Sotto, i **Dettagli**: da quanto è
+in coda, l'età, la penalità, il content claim; per la provenance l'evento, il componente e, barrato, il valore
+dall'altra parte dell'evento.
+
+**Altri flowfile della coda.** Con **◀ ▶** in alto si passa al flowfile precedente o successivo della stessa coda (tra
+i primi 100 che NiFi elenca), senza tornare alla lista.
+
+## 4. Domande frequenti
 
 **Ho chiuso la finestra senza applicare: ho perso tutto?** No, la bozza è salvata nel browser. Si perde solo
 cancellando i dati dell'estensione o con **Nuova bozza** / **Svuota**.

@@ -26,7 +26,8 @@ compare sul canvas. Per l'ambiente e i comandi vedi [sviluppo.md](sviluppo.md); 
  └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-Il manifest dichiara due content script sulle pagine `http(s)://*/nifi/*`:
+Il manifest dichiara due content script sulle pagine `http(s)://*/nifi/*` (`content.js` anche su
+`http(s)://*/nifi-content-viewer/*`, la pagina "View content" della 1.x, vedi [§4c](#4c-visualizzatore-dei-contenuti)):
 
 | Script | Mondo | Compito |
 | --- | --- | --- |
@@ -97,9 +98,10 @@ extension/
 │  │  ├─ catalog.ts           tipi disponibili da /flow/runtime-manifest
 │  │  ├─ snapshot.ts          "fotografia" di un process group, indipendente dalla versione
 │  │  ├─ queues.ts            elenco, contenuto e svuotamento delle code
+│  │  ├─ content-ref.ts       pagina "View content": ref del contenuto, attributi e dettagli
 │  │  └─ types.ts
 │  ├─ model/                  logica pura, testabile senza browser né NiFi (tranne sync, relayout, highway-run)
-│  └─ ui/                     componenti Preact (structure/, life/, boring/, nifai/, highway/)
+│  └─ ui/                     componenti Preact (structure/, life/, boring/, nifai/, highway/, viewer/)
 └─ test/                      unit, integrazione, e2e (vedi test.md)
 ```
 
@@ -130,6 +132,7 @@ parametro, così i test d'integrazione gli passano un client Node con le credenz
 | `ai-prompts.ts` | nifAI fuori dalla scheda: richiesta e risposta per un processor (Life, "Fatti aiutare dall'AI") e pacchetto di debug di un test di Highway. |
 | `highway.ts` | Modello dei test: grafo, percorso, uscite, campioni, attese e confronto. |
 | `highway-run.ts` | Esecuzione di un test su NiFi. |
+| `content-view.ts`, `parquet.ts`, `avro-file.ts`, `compress.ts` | Visualizzatore dei contenuti: formati, testo, ricerca, lettori Parquet e Avro, decompressione (vedi [§4c](#4c-visualizzatore-dei-contenuti)). |
 
 ## 3. Processor X: dalla bozza al canvas
 
@@ -339,6 +342,50 @@ copia e incolla e un `useEffect` la controlla dopo il ridisegno, quando la bozza
 
 `test:ai` (integrazione) prova il giro completo su tutti i flussi di prova di NiFi: import, esportazione, import della
 risposta senza modifiche, con e senza anonimizzazione; la bozza e il piano devono restare identici.
+
+## 4c. Visualizzatore dei contenuti
+
+"View content" di NiFi apre una pagina con l'indirizzo REST del contenuto nel parametro `ref`: sulla 1.x
+`/nifi-content-viewer/?ref=…`, sulla 2.x la rotta `/nifi/#/content-viewer?ref=…&mimeType=…`. All'avvio `content.tsx`
+chiede a `viewerTarget` (`nifi/content-ref.ts`) se la pagina è una di queste: in quel caso non monta i pulsanti della
+barra ma solo `ui/viewer/ViewerRoot.tsx`, in un suo shadow DOM (`#stranifi-viewer`) sopra la pagina di NiFi. Sulla 2.x
+la stessa cosa succede se la rotta cambia nella scheda già aperta (`hashchange`).
+
+```
+ ref ──parseRef──► coda (connessione + flowfile) | provenance (evento + input/output)
+        │
+        ├─ fetchDetails ──► attributi, dettagli (coda, età, claim / evento), nome della connessione
+        └─ api.bytes(contentPath) ──► byte ──analyze──► formato (+ gzip decompresso, codifica)
+                                                 │
+                     testo ── prettyJson / prettyXml / parseCsv / hexDump ──► TextView (righe visibili)
+                     Parquet / Avro ── readParquet / readAvroFile ──► record ──► TableView, JSON, schema
+```
+
+- `model/content-view.ts` (puro): riconoscimento del formato (firme dei file, poi testo, poi `mime.type` e nome),
+  codifiche, JSON indentato **senza** `JSON.parse` dei valori (i numeri lunghi restano esatti), XML indentato, CSV
+  secondo RFC 4180 con separatore indovinato, tabelle, esadecimale, righe e ricerca.
+- `model/parquet.ts`: lettore Parquet senza dipendenze. Footer e intestazioni delle pagine in Thrift compact (lettore
+  generico id del campo → valore), pagine dati v1 e v2 e dizionari, codifiche PLAIN, RLE/bit-packed, dizionario,
+  DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, BYTE_STREAM_SPLIT; i record annidati (liste, mappe,
+  gruppi) vengono ricostruiti dai livelli di ripetizione e definizione (algoritmo di Dremel), poi le annotazioni LIST
+  e MAP diventano array e oggetti. Valori: stringhe, decimali (numero se esatto, altrimenti testo), date, orari,
+  timestamp in ms/µs/ns e INT96, UUID, interi a 64 bit oltre 2^53 come testo.
+- `model/avro-file.ts`: Object Container File di Avro (schema nell'intestazione, blocchi null/deflate/snappy), tipi
+  con nome, unioni, tipi logici.
+- `model/compress.ts`: snappy e LZ4 (blocco e cornice Hadoop) scritti a mano, gzip e deflate con
+  `DecompressionStream`. ZSTD, BROTLI e LZO non ci sono: messaggio chiaro e vista esadecimale.
+- `TextView` disegna solo le righe visibili (altezza fissa di 18 px): le righe lunghe vengono spezzate a 4000
+  caratteri, o alla larghezza della finestra con **A capo**, così un JSON minificato da decine di MB si scorre. La
+  ricerca (`findMatches`) lavora sul testo intero, con offset assoluti; per ogni riga visibile una ricerca binaria
+  trova le occorrenze da evidenziare. Ctrl+A segna "tutto selezionato" e Ctrl+C copia il testo intero, perché le
+  righe non disegnate non sono selezionabili.
+- `TableView` fa lo stesso con le righe della tabella; la ricerca evidenzia le righe (`matchRows`).
+- La tastiera (Ctrl+F, F3, Ctrl+G, Ctrl+A/C, Esc) è ascoltata in cattura su `window`, così Ctrl+F non apre la ricerca
+  del browser.
+- ◀ ▶: `listQueue` elenca la coda (al massimo 100 flowfile, limite di NiFi); `siblingRef` costruisce il `ref` di un
+  altro flowfile (con il `clusterNodeId` giusto in un cluster) e `history.replaceState` aggiorna l'indirizzo.
+- Preferenze del visualizzatore (pannello degli attributi aperto/largo/chiuso, a capo) nel `localStorage` della
+  pagina; l'impostazione "apri con StraNiFi" in `settings.ts`.
 
 ## 5. Interfaccia
 
