@@ -39,7 +39,7 @@ export async function listQueue(api: NiFiApi, connId: string): Promise<QueuedFlo
     filename: f.filename,
     size: f.size ?? 0,
     penalized: !!f.penalized,
-    clusterNodeId: f.clusterNodeId || undefined,
+    ...(f.clusterNodeId ? { clusterNodeId: f.clusterNodeId } : {}),
   }));
 }
 

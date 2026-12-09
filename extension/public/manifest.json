@@ -30,7 +30,9 @@
     {
       "matches": [
         "https://*/nifi/*",
-        "http://*/nifi/*"
+        "http://*/nifi/*",
+        "https://*/nifi-content-viewer/*",
+        "http://*/nifi-content-viewer/*"
       ],
       "js": [
         "content.js"

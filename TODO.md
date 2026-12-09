@@ -116,6 +116,14 @@
     - [x] modello collegato nelle impostazioni (`model/ai-connect.ts`): qualsiasi API compatibile con OpenAI, cioè Ollama o LM Studio sul PC, un Ollama condiviso dal team o un servizio interno già pagato; "Prova la connessione" con elenco dei modelli; "Invia a …" con attesa, "Interrompi" e risposta controllata da sola; nessuna libreria in più né permessi del browser in più
     - [x] errori spiegati: servizio spento o CORS (`OLLAMA_ORIGINS`), http da una pagina https, chiave rifiutata, modello mancante, risposta interrotta per lunghezza
 
+- [x] **Visualizzatore dei contenuti** ("View content" di NiFi 1.x e 2.x, dalla coda e dalla provenance)
+  - [x] viste secondo il formato: JSON e XML indentati (numeri lunghi esatti), tabella per CSV, Parquet, Avro e JSON a righe, schema, immagini, PDF, esadecimale; gzip decompresso al volo; codifica e a capo
+  - [x] Parquet leggibile (lettore scritto in StraNiFi, senza dipendenze: SNAPPY, GZIP, LZ4, strutture annidate, tipi logici) e Avro con lo schema incorporato
+  - [x] Ctrl+F vera: tutte le occorrenze evidenziate, conteggio, avanti/indietro, maiuscole, parola intera, regex, anche nella tabella; Ctrl+G per andare a una riga
+  - [x] copia di tutto (anche Ctrl+A, Ctrl+C) da incollare in Notepad++ o Excel senza salvare un file; apertura in una scheda nel formato del file; download dell'originale o della vista
+  - [x] attributi in un pannello richiudibile e allargabile (filtro, copia con un clic, dettagli della coda o dell'evento)
+  - [x] flowfile precedente / successivo della stessa coda senza tornare alla lista; impostazione per partire dal visualizzatore di NiFi
+
 ## Da fare più avanti
 
 Niente in sospeso.

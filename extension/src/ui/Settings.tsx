@@ -31,6 +31,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             Chiudi Processor X dopo una creazione o un aggiornamento riusciti
           </label>
           <label class="check">
+            <input type="checkbox" checked={s.viewer} onChange={() => saveSettings({ viewer: !s.viewer })} />
+            Apri "View content" di NiFi con il visualizzatore di StraNiFi (ricerca, attributi, Parquet e Avro leggibili)
+          </label>
+          <label class="check">
             <input type="checkbox" checked={s.showRunState} onChange={() => saveSettings({ showRunState: !s.showRunState })} />
             Structure: mostra sui processor lo stato su NiFi (avviato, fermo, disabilitato)
           </label>

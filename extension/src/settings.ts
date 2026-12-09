@@ -29,9 +29,23 @@ export interface Settings {
   aiModel: string;
   /** nifAI: chiave, solo se il servizio interno la chiede. */
   aiKey: string;
+  /** "View content" di NiFi aperto subito con il visualizzatore di StraNiFi (altrimenti solo un bottone). */
+  viewer: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { lang: 'it', autoClose: false, showRunState: true, hideDisabled: false, aiOpen: 'tab', recentCount: 5, defaultTimeoutSec: 30, aiUrl: '', aiModel: '', aiKey: '' };
+export const DEFAULT_SETTINGS: Settings = {
+  lang: 'it',
+  autoClose: false,
+  showRunState: true,
+  hideDisabled: false,
+  aiOpen: 'tab',
+  recentCount: 5,
+  defaultTimeoutSec: 30,
+  aiUrl: '',
+  aiModel: '',
+  aiKey: '',
+  viewer: true,
+};
 
 const KEY = 'stranifi:settings';
 
@@ -49,6 +63,7 @@ export function normalizeSettings(raw: unknown): Settings {
     aiUrl: typeof s.aiUrl === 'string' ? s.aiUrl.trim() : '',
     aiModel: typeof s.aiModel === 'string' ? s.aiModel.trim() : '',
     aiKey: typeof s.aiKey === 'string' ? s.aiKey.trim() : '',
+    viewer: s.viewer !== false,
   };
 }
 

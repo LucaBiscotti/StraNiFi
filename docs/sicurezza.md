@@ -32,7 +32,7 @@ un'organizzazione. I riferimenti al codice sono relativi a `extension/`.
 | --- | --- | --- |
 | `permissions` | `["storage"]` | Salvare bozze e test in `chrome.storage.local`. |
 | `host_permissions` | nessuno | Le chiamate REST sono della stessa origine della pagina: non servono. Senza questo permesso l'estensione non può fare richieste verso altri siti. |
-| `content_scripts.matches` | `https://*/nifi/*`, `http://*/nifi/*` | NiFi può stare su qualsiasi host; il percorso `/nifi/` è quello standard della UI. |
+| `content_scripts.matches` | `https://*/nifi/*`, `http://*/nifi/*`; per `content.js` anche `http(s)://*/nifi-content-viewer/*` | NiFi può stare su qualsiasi host; il percorso `/nifi/` è quello standard della UI, `/nifi-content-viewer/` è la pagina "View content" della 1.x (sulla 2.x è una rotta di `/nifi/`). |
 | `world: "MAIN"` | solo `main-world.js` | Per leggere gruppo aperto e selezione dalla UI 1.x (`window.nf`). |
 | `background` | `background.js` (service worker; in Firefox `background.scripts`) | Solo per nifAI con "Apri la chat in una finestra normale": il content script non può aprire finestre, e da una finestra in incognito `window.open` resterebbe in incognito, senza il login della chat. Accetta un solo messaggio (`stranifi:open-chat-window`) e apre l'URL con `chrome.windows.create({incognito: false})` solo se è `https` verso un host della lista fissa delle chat (`isChatUrl` in `model/chat-sites.ts`: claude.ai, chatgpt.com, gemini.google.com); qualsiasi altro indirizzo viene rifiutato. Non legge pagine, non fa richieste di rete, non tiene stato. |
 | `icons` | file PNG locali | Solo l'icona nella pagina delle estensioni. |
@@ -73,6 +73,14 @@ Conseguenza dei `matches` larghi: su **qualsiasi** sito con un percorso `/nifi/`
 - Le regex scritte dall'utente (ExtractText, controlli di Highway) girano solo nel browser, sui dati di esempio.
 - Il motore Jolt (`model/jolt-engine.ts`) interpreta la spec come dati: niente `eval`. Una spec con Expression
   Language non viene valutata nel browser, si prova solo con NiFi.
+- **Visualizzatore dei contenuti** (`ui/viewer/`): il contenuto dei flowfile è sempre testo per Preact (righe,
+  celle, attributi), mai HTML. Parquet, Avro, gzip, snappy e LZ4 sono decodificati da codice di StraNiFi
+  (`model/parquet.ts`, `avro-file.ts`, `compress.ts`) che legge i byte come dati, con controlli sulle lunghezze.
+  **Apri in una scheda** crea un URL `blob:` con l'origine di NiFi: per questo apre nel loro formato solo immagini
+  (PNG, JPEG, GIF, WebP, BMP), PDF e JSON, e tutto il resto come `text/plain` (`safeOpenType`). HTML, SVG e XML non
+  vengono mai interpretati dal browser: potrebbero eseguire script con la sessione dell'utente. Le immagini nella
+  pagina passano da `<img>` (niente script), i PDF da un `<iframe>` con il visualizzatore PDF del browser. Il
+  contenuto non esce dal browser: copia negli appunti e download solo su richiesta.
 
 ## 3. Autenticazione e dati
 
