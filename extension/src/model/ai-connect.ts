@@ -121,20 +121,8 @@ export async function askModel(
 
 // ---------------------------------------------------------------- chat nel browser
 
-export interface ChatSite {
-  id: 'claude' | 'chatgpt' | 'gemini';
-  label: string;
-  /** Pagina di una chat nuova. */
-  home: string;
-  /** Pagina di una chat nuova con la richiesta già scritta. */
-  withText: (q: string) => string;
-}
-
-export const CHAT_SITES: ChatSite[] = [
-  { id: 'claude', label: 'Claude', home: 'https://claude.ai/new', withText: (q) => `https://claude.ai/new?q=${encodeURIComponent(q)}` },
-  { id: 'chatgpt', label: 'ChatGPT', home: 'https://chatgpt.com/', withText: (q) => `https://chatgpt.com/?q=${encodeURIComponent(q)}` },
-  { id: 'gemini', label: 'Gemini', home: 'https://gemini.google.com/', withText: (q) => `https://gemini.google.com/?q=${encodeURIComponent(q)}` },
-];
+export { CHAT_SITES, isChatUrl, type ChatSite } from './chat-sites.ts';
+import { type ChatSite } from './chat-sites.ts';
 
 /** Oltre questa lunghezza l'indirizzo rischia di essere rifiutato: si apre la chat vuota e si incolla dagli appunti. */
 export const MAX_URL = 8000;

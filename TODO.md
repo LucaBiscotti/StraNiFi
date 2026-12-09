@@ -8,6 +8,7 @@
 - [x] Esc chiude solo la finestra di StraNiFi (NiFi non esce più dal process group)
 - [x] Adapter per versione: 1.x completo (bottoni nella barra, gruppo corrente, selezione, refresh e centratura del canvas), 2.x sperimentale
 - [x] Catalogo dei processor dal runtime manifest (relationship e property note prima di creare)
+- [x] Catalogo di riserva quando `/flow/runtime-manifest` dà errore (NAR di terze parti in 1.x, cluster 2.0.0): tipi dagli elenchi di NiFi, dettagli letti al bisogno da un'istanza e conservati nel browser
 - [x] **Structure**
   - [x] catena con `+` alla fine e tra un nodo e l'altro (processor, funnel, process group)
   - [x] relationship principali, rami, regole globali con pattern, eccezioni per processor
@@ -23,6 +24,13 @@
   - [x] regole per le relationship con l'elenco di chi le segue: togli la spunta per fare un'eccezione; gestori compressi
   - [x] all'import le regole usano il gestore che il flusso ha già (niente "Errori" doppione) e le scelte uguali alle regole risultano "segue la regola"
   - [x] "⟲ Riallinea": rimette in ordine sul canvas di NiFi i componenti di un flusso collegato (solo posizioni)
+  - [x] process group compattati nel disegno (clic per aprirli, apri/compatta tutti), aperti da soli quando li crei nella bozza
+  - [x] stato su NiFi sui box dei processor (▶ ■ ⊘ ⚠), aggiornato ogni 15 s, disattivabile nelle impostazioni
+  - [x] "☑ Processor e code": checklist per avviare, fermare, abilitare e disabilitare i processor e per svuotare le code scelte
+  - [x] processor disabilitati nascosti (⊘ accanto allo zoom o impostazione), anche in Processor e code e in Autostrade (filtro per stato)
+  - [x] "⚠ Avvisi": errori e avvisi in una finestra, con il numero sul pulsante; Esc chiude solo la sottofinestra in cima
+  - [x] nifAI con NiFi in incognito: chat in una finestra normale o solo il collegamento da copiare
+  - [x] Autostrade in cluster: lettura dei flowfile con il nodo (`clusterNodeId`), generatori solo sul primario
   - [x] code che girano al largo: se una connessione passerebbe sopra a un componente (anche uno fuori dalla bozza) prende delle pieghe lungo i corridoi liberi; vale per Riallinea e per la creazione
 - [x] **Modifica dei flussi esistenti**
   - [x] "Importa dal canvas": process group aperto, process group selezionato o solo i componenti selezionati

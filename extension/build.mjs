@@ -15,7 +15,7 @@ const pack = process.argv.includes('--package');
 const manifest = JSON.parse(readFileSync('public/manifest.json', 'utf8'));
 
 const options = {
-  entryPoints: { content: 'src/content.tsx', 'main-world': 'src/main-world.ts' },
+  entryPoints: { content: 'src/content.tsx', 'main-world': 'src/main-world.ts', background: 'src/background.ts' },
   outdir: 'dist',
   bundle: true,
   format: 'iife',
@@ -40,8 +40,10 @@ if (watch) {
   // Firefox: stessi file, manifest con l'id dell'estensione e la versione minima (world "MAIN" dalla 128).
   rmSync('dist-firefox', { recursive: true, force: true });
   cpSync('dist', 'dist-firefox', { recursive: true });
+  // Firefox non ha il service worker di MV3: il background è uno script.
   const ff = {
     ...manifest,
+    background: { scripts: ['background.js'] },
     browser_specific_settings: {
       gecko: { id: 'stranifi@stranifi.local', strict_min_version: '128.0', data_collection_permissions: { required: ['none'] } },
     },

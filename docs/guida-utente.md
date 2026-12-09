@@ -14,6 +14,7 @@ tutte le istanze di NiFi aperte in quel browser:
 | --- | --- |
 | **Lingua** | italiano o inglese; cambia subito, senza ricaricare |
 | **Chiudi Processor X dopo una creazione o un aggiornamento riusciti** | la finestra si chiude da sola e resta il canvas con il risultato |
+| **Structure: mostra sui processor lo stato su NiFi** | simbolo dello stato (▶ ■ ⊘ ⚠) sui box dei processor già su NiFi, aggiornato ogni 15 s; attiva di default |
 | **Autostrade: processor provati di recente in cima all'elenco** | quanti (0 = nessuno) |
 | **Autostrade: tempo massimo di un test nuovo** | in secondi; ogni test può poi cambiarlo |
 | **nifAI: modello AI collegato** | facoltativo: indirizzo, modello e (solo se serve) chiave di un modello AI locale o aziendale, vedi [§1.8](#18-nifai-farsi-aiutare-da-unai) |
@@ -129,10 +130,35 @@ Nelle property si possono usare dei segnaposto, sostituiti alla creazione:
 
 Lo schema in cima all'editor mostra chi arriva a quale componente, tappa per tappa.
 
-### 1.3 Zoom e Riallinea
+### 1.3 Zoom, process group compattati, stato e code, Riallinea
 
 - **Zoom** della vista di Structure: i pulsanti **−**, **%** (torna al 100%), **+** e **⤢** (adatta alla finestra) in
   basso, oppure **Ctrl + rotellina**. Lo zoom viene ricordato.
+- **Process group compattati**: di default un process group è un box chiuso con il riepilogo del contenuto (es.
+  "4 processor · 1 process group"). Un clic sul box lo apre, **▾ compatta** lo richiude; **▾▣** e **▸▣** accanto
+  allo zoom aprono o compattano tutti i gruppi. Un gruppo creato nella bozza (con **+** o raggruppando) si apre da
+  solo, quelli importati dal canvas partono chiusi. I gruppi aperti vengono ricordati.
+- **Stato su NiFi**: per un flusso già su NiFi, davanti al nome di ogni processor c'è il suo stato: **▶** in
+  esecuzione, **■** fermo, **⊘** disabilitato, **⚠** fermo con configurazione non valida. Si aggiorna ogni 15 secondi;
+  si spegne dalle impostazioni (⚙).
+- **Processor disabilitati**: il pulsante **⊘** accanto allo zoom (o l'impostazione "Nascondi i processor
+  disabilitati") li riduce a una riga sottile "⊘ nome", così non ingombrano. La stessa impostazione fa partire
+  Processor e code con il filtro "Tutti tranne i disabilitati".
+- **⚠ Avvisi**: errori e avvisi della scheda non sono più in fondo alla pagina. Il primo errore resta in vista; il
+  pulsante, con il numero di avvisi, apre una finestra con l'elenco completo.
+- **Esc** chiude solo la sottofinestra aperta (avvisi, impostazioni, Processor e code…); premuto di nuovo chiude
+  StraNiFi.
+- **☑ Processor e code** (in basso, solo per un flusso già su NiFi) apre due checklist:
+  - **Processor**: tutti i processor del flusso, anche nei sottogruppi, con il loro stato. Si filtrano per testo o
+    per stato, si spuntano (quelli selezionati in Structure arrivano già spuntati) e si **Avviano**, **Fermano**,
+    **Abilitano** o **Disabilitano**. Ogni pulsante agisce solo su quelli per cui ha senso (Ferma solo gli avviati,
+    Abilita solo i disabilitati); un disabilitato da avviare viene prima abilitato, un avviato da disabilitare
+    prima fermato.
+  - **Code**: le connessioni con il numero di flowfile in coda (di default solo quelle non vuote). Si spuntano quelle
+    da svuotare e **Svuota le selezionate**, con conferma.
+
+  Le azioni partono **subito su NiFi**, senza passare dalla bozza e dall'anteprima. Gli errori dei singoli
+  processor (es. "non valido, NiFi non lo avvia") vengono elencati.
 - **⟲ Riallinea** mette in ordine sul canvas di NiFi i componenti del flusso, come se fossero appena stati creati.
   Le code che passerebbero sopra ad altri componenti (anche componenti non gestiti dalla bozza) vengono fatte girare
   al largo con delle pieghe, quando c'è un percorso libero. Prima chiede conferma indicando quanti componenti e
@@ -300,6 +326,14 @@ Accanto ai pulsanti di copia (nella scheda nifAI, in Life e in Autostrade) ci so
   scheda del browser, con il tuo account e il tuo abbonamento. Se la richiesta non è troppo lunga è già scritta nella
   chat, da controllare e inviare; altrimenti si incolla con **Ctrl+V**. La risposta si incolla poi in StraNiFi come
   sempre.
+
+  **NiFi in incognito.** In una finestra in incognito non si è loggati alla chat. In ⚙ → **Come aprire la chat**:
+  - **in una scheda nuova** (predefinito);
+  - **in una finestra normale**: la chat si apre in una finestra non in incognito, dove si è già loggati. Da una
+    finestra in incognito serve che StraNiFi sia abilitata in incognito (pagina delle estensioni → Dettagli →
+    "Consenti in modalità di navigazione in incognito"), altrimenti StraNiFi non può aprire la finestra;
+  - **solo il collegamento**: non si apre niente; compare il collegamento con **Copia collegamento**, da incollare
+    dove si vuole.
 - **Invia a *modello***: c'è solo se nelle impostazioni (⚙) è collegato un modello. La richiesta parte da sola, si
   vede l'attesa (con **Interrompi**) e la risposta compare nella casella, già controllata: resta da premere **Carica
   nella bozza** (o **Applica al processor** in Life). In Autostrade la spiegazione compare sotto il pulsante.
@@ -343,7 +377,8 @@ manda i flowfile di esempio, cattura quello che esce da ogni uscita, e alla fine
 ### 2.1 SINGLE: un processor
 
 1. Seleziona il processor sul canvas prima di aprire Autostrade, oppure sceglilo nell'elenco a sinistra (in cima ci sono
-   gli ultimi provati).
+   gli ultimi provati). Il menu accanto alla ricerca filtra per stato (tutti, tutti tranne i disabilitati, in
+   esecuzione, fermi, disabilitati), con il numero di processor per ciascuno.
 2. **Ingresso**: uno o più esempi, ciascuno con contenuto (JSON, CSV, testo; **{ }** lo indenta), attributi e numero
    di copie. **📂 File** carica il contenuto da un file, anche binario (immagini, PDF, archivi…): viaggia codificato e
    il processor lo riceve com'è.
@@ -484,6 +519,12 @@ quel servizio, e solo quando premi **Invia a…**. I valori sensibili non vengon
 e valori dei parametri, ma restano i nomi di processor, property, attributi e flussi (vedi
 [sicurezza.md](sicurezza.md)). Prima di incollare il flusso in un servizio esterno, verifica che sia consentito dalle
 regole della tua organizzazione.
+
+**Compare l'avviso "NiFi non fornisce il catalogo completo dei componenti"?** Il tuo NiFi non riesce a dare l'elenco
+completo dei componenti (succede, per esempio, con alcuni NAR di terze parti). StraNiFi funziona lo stesso: quando usi
+un tipo per la prima volta ne legge i dettagli creando per un attimo un gruppo `StraNiFi · catalogo (temporaneo)` nel
+process group aperto, che poi cancella. Ogni tipo si legge una volta sola. Serve il permesso di modificare il gruppo
+aperto.
 
 **Funziona su Firefox?** Sì, da Firefox 128 (vedi il [README](../README.md) per caricarla). Il comportamento è lo
 stesso di Chrome ed Edge.

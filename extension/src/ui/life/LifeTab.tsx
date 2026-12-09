@@ -11,6 +11,7 @@ import type { NiFiInfo } from '../../nifi/detect.ts';
 import { parseFlow } from '../../nifi/snapshot.ts';
 import { shortType } from '../../nifi/types.ts';
 import { SyncBar } from '../SyncBar.tsx';
+import { LogButton } from '../LogButton.tsx';
 import { JoltEditor, JsonPathEditor, RegexEditor, RouteEditor, UpdateEditor, XPathEditor } from './editors.tsx';
 import { PropertyForm, type EditNode } from './fields.tsx';
 import { AiAssist } from './AiAssist.tsx';
@@ -234,11 +235,7 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
         <button class="btn" onClick={onBack}>
           ← Structure
         </button>
-        <div class="warnings">
-          {plan.warnings.map((w, i) => (
-            <div key={i}>{w}</div>
-          ))}
-        </div>
+        <LogButton warnings={plan.warnings} />
         <span class="muted">{nChanged ? `${nChanged} processor modificati` : ''}</span>
         <SyncBar draft={draft} plan={plan} update={update} api={api} adapter={adapter} info={info} disabled={!procs.length} />
         <button class="btn" onClick={onNext}>

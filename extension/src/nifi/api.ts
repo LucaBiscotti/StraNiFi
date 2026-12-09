@@ -83,6 +83,17 @@ export class NiFiApi {
     return text;
   }
 
+  /** GET di testo fuori da /nifi-api, sulla stessa origine (es. la documentazione dei componenti in /nifi-docs). */
+  async textAt(path: string): Promise<string> {
+    const res = await pageFetch(new URL(this.base).origin + path, {
+      headers: this.headers('text/html, */*', false),
+      credentials: 'include',
+    });
+    const text = await res.text();
+    if (!res.ok) throw new NiFiError(res.status, text, 'GET', path);
+    return text;
+  }
+
   /** GET di un contenuto binario (es. il contenuto di un flowfile). */
   async bytes(path: string): Promise<ArrayBuffer> {
     const res = await pageFetch(this.base + path, { headers: this.headers('*/*', false), credentials: 'include' });

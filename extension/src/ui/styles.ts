@@ -606,4 +606,60 @@ aside.attrs.wide { width: min(55vw, 900px); }
 .attrs-info dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 6px 0 0; font-size: 12px; }
 .attrs-info dt { color: var(--muted); }
 .attrs-info dd { margin: 0; word-break: break-all; font-family: Consolas, "Roboto Mono", monospace; }
+
+/* Processor e code (Structure) */
+.picker.state-panel { width: 760px; max-height: 80vh; }
+.state-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.state-tabs { display: flex; gap: 6px; margin-top: 10px; }
+.state-filters { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.state-filters input[type=text] { flex: 1; min-width: 0; width: auto; font-size: 14px; padding: 7px 10px; }
+.state-filters select { width: auto; flex: none; max-width: 230px; }
+.state-filters label.check { margin: 0; white-space: nowrap; }
+label.check.state-all { margin: 8px 0 0; font-size: 12px; }
+.state-list li { padding: 2px 14px; }
+.state-list li label.check { margin: 0; width: 100%; }
+.state-list .st { font-size: 11px; min-width: 104px; color: var(--muted); }
+.state-list .st-running { color: #1f7a3a; }
+.state-list .st-disabled { color: #a05a00; }
+.state-list .qn { font-size: 12px; min-width: 44px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.state-list .qn.full { color: var(--text); font-weight: 600; }
+.state-list .warn-inline { color: var(--warn); font-size: 11px; }
+.state-actions { border-top: 1px solid var(--line); padding: 10px 12px; }
+.state-buttons { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* Process group compattati in Structure */
+.card.group.collapsed { cursor: pointer; }
+.card.group .grp-toggle { position: absolute; bottom: 4px; right: 6px; border: 0; background: none; color: var(--teal); cursor: pointer; font: inherit; font-size: 12px; padding: 2px 4px; }
+.card.group .grp-toggle:hover { text-decoration: underline; }
+.card.group .grp-sum { font-size: 11px; color: var(--muted); margin-top: 2px; }
+/* Stato su NiFi sui box di Structure */
+.run-st { display: inline-block; min-width: 14px; margin-right: 5px; font-size: 11px; text-align: center; }
+.run-st.running { color: #1f7a3a; }
+.run-st.stopped { color: #b3261e; }
+.run-st.disabled { color: #8a6d3b; }
+.run-st.invalid { color: var(--warn); }
+.run-st.validating { color: var(--muted); }
+/* Avvisi di Processor X */
+.log-inline { flex: 1; min-width: 0; }
+.log-inline .error { display: block; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn.log-btn { white-space: nowrap; }
+.btn.log-btn.has-warn { color: #8a5a00; border-color: #e0b85c; }
+.btn.log-btn.has-err { color: var(--danger); border-color: #d9a39d; }
+.log-btn .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.log-btn.has-err .badge { background: var(--danger); }
+.picker.log-panel { width: 760px; max-height: 80vh; }
+.log-list { list-style: none; margin: 0; padding: 8px 0; overflow: auto; }
+.log-list li { padding: 8px 16px; border-bottom: 1px solid #eef1f3; font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; cursor: default; }
+.log-list li.warn::before { content: "⚠ "; color: var(--warn); }
+.log-list li.err { color: var(--danger); }
+.log-list li.err::before { content: "✕ "; }
+/* Processor disabilitati ridotti (Structure) e filtro di Autostrade */
+.card.disabled-min { width: auto; min-width: 140px; max-width: 260px; padding: 3px 10px; border-left-color: #c3cbd0; background: #f4f6f7; color: var(--muted); font-size: 12px; }
+.card.disabled-min .name { font-weight: normal; }
+.zoom-ctl button.on { background: #e3ecef; }
+.hw-search { display: flex; gap: 6px; }
+.hw-search input { flex: 1; min-width: 0; }
+.hw-search select { width: auto; flex: none; }
+.ai-chat-link { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.ai-chat-link input[type=text] { flex: 1; min-width: 0; width: auto; font-size: 12px; font-family: Consolas, "Roboto Mono", monospace; }
+.ai-chat-link .muted { white-space: nowrap; }
 `;

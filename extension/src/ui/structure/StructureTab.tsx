@@ -24,8 +24,13 @@ import {
 import type { NiFiApi } from '../../nifi/api.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
+import { instancesOf, refsOf, withDetailsFor } from '../../nifi/catalog-details.ts';
 import { fetchBoring, fetchSnapshot } from '../../nifi/snapshot.ts';
 import { SyncBar } from '../SyncBar.tsx';
+import { LogButton } from '../LogButton.tsx';
+import { StatePanel } from './StatePanel.tsx';
+import { fetchRunStates, type ShownState } from '../../nifi/run-state.ts';
+import { saveSettings, useSettings } from '../../settings.ts';
 import { TypePicker, type PickResult } from '../TypePicker.tsx';
 import { BranchWires, ScopeView } from './ChainView.tsx';
 import { FlowPanel, SelectionPanel, type PickerRequest, type Update } from './Panels.tsx';
@@ -54,6 +59,61 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
   const contentRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoomRaw] = useState(() => Number(localStorage.getItem('stranifi:structure-zoom')) || 1);
   useEffect(() => localStorage.setItem('stranifi:structure-zoom', String(zoom)), [zoom]);
+  // Process group aperti nel disegno: di default sono compattati.
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('stranifi:structure-open-groups') ?? '[]'));
+    } catch {
+      return new Set();
+    }
+  });
+  const showGroup = (uid: string, open: boolean) =>
+    setOpenGroups((cur) => {
+      if (cur.has(uid) === open) return cur;
+      const next = new Set(cur);
+      if (open) next.add(uid);
+      else next.delete(uid);
+      return next;
+    });
+  const groupUids = () => {
+    const out: string[] = [];
+    walkDraft(draft, (n) => n.kind === 'group' && out.push(n.uid));
+    return out;
+  };
+  useEffect(() => {
+    // solo i gruppi che esistono ancora nella bozza
+    const alive = new Set(groupUids());
+    localStorage.setItem('stranifi:structure-open-groups', JSON.stringify([...openGroups].filter((u) => alive.has(u))));
+  }, [openGroups, draft]);
+  // Un gruppo creato qui (raggruppando, o con +) si apre; quelli importati dal canvas restano compattati.
+  const knownGroups = useRef<Set<string> | null>(null);
+  const importing = useRef(false);
+  useEffect(() => {
+    const now = groupUids();
+    const before = knownGroups.current;
+    knownGroups.current = new Set(now);
+    if (!before || importing.current) {
+      importing.current = false;
+      return;
+    }
+    for (const u of now) if (!before.has(u)) showGroup(u, true);
+  }, [draft]);
+  const [statePanel, setStatePanel] = useState(false);
+
+  // Stato su NiFi dei processor, per il simbolo sui box (opzione nelle impostazioni). Si rilegge ogni 15 s.
+  const settings = useSettings();
+  const [runStates, setRunStates] = useState<Map<string, ShownState> | undefined>();
+  const targetGroup = draft.target?.groupId;
+  const refreshStates = () => {
+    if (!settings.showRunState || !targetGroup) return setRunStates(undefined);
+    fetchRunStates(api, targetGroup).then(setRunStates, () => setRunStates(undefined));
+  };
+  useEffect(() => {
+    refreshStates();
+    if (!settings.showRunState || !targetGroup) return;
+    const t = setInterval(refreshStates, 15000);
+    return () => clearInterval(t);
+  }, [settings.showRunState, targetGroup]);
   /** Cambia lo zoom tenendo fermo il punto (mx, my) del riquadro visibile (default: il centro). */
   const setZoom = (next: number, mx?: number, my?: number) => {
     const z = Math.min(2, Math.max(0.25, Math.round(next * 100) / 100));
@@ -94,9 +154,15 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
   const onSelect = (uid: string, multi: boolean) =>
     setSelected((cur) => (multi ? (cur.includes(uid) ? cur.filter((u) => u !== uid) : [...cur, uid]) : [uid]));
 
-  const onPick = (r: PickResult) => {
+  const onPick = async (r: PickResult) => {
     const req = picker!;
     setPicker(null);
+    // Catalogo di riserva: le relationship del tipo servono già per inserirlo.
+    let cat = catalog;
+    if (r.kind === 'processor' && r.def.pending) {
+      cat = await withDetailsFor(catalog, [r.def]);
+      r = { kind: 'processor', def: cat.processor(r.def) ?? r.def };
+    }
     let selectUid: string | undefined;
     update((d) => {
       if (req.for === 'insert') {
@@ -112,7 +178,7 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
         // ne scelgo una che oggi finisce in "termina" o "aperta", così il nuovo nodo risulta collegato.
         const prev = chain[req.index - 1];
         if (prev?.kind === 'processor' && !prev.mainRels.length) {
-          const free = relsOf(prev, catalog).filter((rel) => {
+          const free = relsOf(prev, cat).filter((rel) => {
             const res = resolveRel(d, prev, rel);
             return res.kind === 'action' && ['terminate', 'open'].includes(res.action.kind);
           });
@@ -128,10 +194,10 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
       } else if (req.for === 'retype' && r.kind === 'processor') {
         const n = findNode(d, req.uid)?.node;
         if (n?.kind !== 'processor') return;
-        const oldShort = catalog.processor(n.ref)?.shortName;
+        const oldShort = cat.processor(n.ref)?.shortName;
         n.ref = { type: r.def.type, bundle: r.def.bundle };
         if (n.name === oldShort || /^\w+ \d+$/.test(n.name)) n.name = uniqueName(d, r.def.shortName);
-        const rels = relsOf(n, catalog);
+        const rels = relsOf(n, cat);
         n.mainRels = n.mainRels.filter((x) => rels.includes(x));
         if (!n.mainRels.length) n.mainRels = newProcessorNode(n.ref, rels, '').mainRels;
         for (const b of n.branches) b.rels = b.rels.filter((x) => rels.includes(x));
@@ -152,9 +218,11 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
   /** Legge un process group (o i componenti scelti) da NiFi e ne fa la bozza. */
   const load = async (groupId: string, only: string[] | undefined) => {
     const [snap, boring] = await Promise.all([fetchSnapshot(api, groupId), fetchBoring(api, groupId)]);
-    const res = importSnapshot(snap, catalog, { nifiVersion: info.version, only: only && new Set(only), boring });
+    const cat = await withDetailsFor(catalog, refsOf(snap), instancesOf(snap));
+    const res = importSnapshot(snap, cat, { nifiVersion: info.version, only: only && new Set(only), boring });
     if (only) res.draft.target!.only = only;
     if (!res.draft.chain.length) throw new Error('Non ho trovato componenti da importare.');
+    importing.current = true;
     replace(res.draft);
     setSelected([]);
     setImportWarnings(res.warnings);
@@ -232,6 +300,10 @@ Cambiano solo le posizioni.`)) return;
         const n = findNode(d, ownerUid)?.node;
         if (n?.kind === 'processor') toggleBranchRel(n, branchUid, rel, on);
       }),
+    openGroups,
+    onToggleGroup: showGroup,
+    runStates,
+    hideDisabled: settings.hideDisabled,
     onAddLane: (scopeUid: string) => {
       const uid = newId();
       update((d) => {
@@ -274,6 +346,21 @@ Cambiano solo le posizioni.`)) return;
           </button>
           <button onClick={() => setZoom(zoom * 1.2)} title="Ingrandisci">+</button>
           <button onClick={fit} title="Adatta alla finestra">⤢</button>
+          <button onClick={() => setOpenGroups(new Set(groupUids()))} title="Apri tutti i process group">
+            ▾▣
+          </button>
+          <button onClick={() => setOpenGroups(new Set())} title="Compatta tutti i process group">
+            ▸▣
+          </button>
+          {runStates && (
+            <button
+              class={settings.hideDisabled ? 'on' : ''}
+              onClick={() => saveSettings({ hideDisabled: !settings.hideDisabled })}
+              title={settings.hideDisabled ? 'Mostra per intero i processor disabilitati' : 'Riduci a una riga i processor disabilitati'}
+            >
+              ⊘
+            </button>
+          )}
         </div>
         </div>
         <div class="side">
@@ -304,12 +391,7 @@ Cambiano solo le posizioni.`)) return;
         <div class="muted" style={{ whiteSpace: 'nowrap' }}>
           {nProc} processor · {plan.components.length} componenti · {plan.connections.length} connessioni
         </div>
-        <div class="warnings">
-          {error && <div class="error">{error}</div>}
-          {warnings.map((w, i) => (
-            <div key={i}>{w}</div>
-          ))}
-        </div>
+        <LogButton warnings={warnings} errors={error ? [error] : []} />
         <button
           class="btn"
           disabled={!!busy || !draft.target}
@@ -317,6 +399,14 @@ Cambiano solo le posizioni.`)) return;
           title={draft.target ? 'Mette in ordine sul canvas di NiFi i componenti di questo flusso, come se fossero appena stati creati' : 'Il flusso non è ancora su NiFi: verrà creato già in ordine'}
         >
           ⟲ Riallinea
+        </button>
+        <button
+          class="btn"
+          disabled={!!busy || !draft.target}
+          onClick={() => setStatePanel(true)}
+          title={draft.target ? 'Avvia, ferma, abilita o disabilita i processor e svuota le code del flusso su NiFi' : 'Il flusso non è ancora su NiFi'}
+        >
+          ☑ Processor e code
         </button>
         <button class="btn" disabled={!!busy} onClick={importFromCanvas} title="Selezione sul canvas: un process group, alcuni componenti, o niente (= il gruppo aperto)">
           {busy || 'Importa dal canvas'}
@@ -333,6 +423,18 @@ Cambiano solo le posizioni.`)) return;
           Life →
         </button>
       </div>
+      {statePanel && draft.target && (
+        <StatePanel
+          api={api}
+          adapter={adapter}
+          draft={draft}
+          preselect={selected.map((u) => draft.bindings[u]).filter(Boolean)}
+          onClose={() => {
+            setStatePanel(false);
+            refreshStates();
+          }}
+        />
+      )}
       {picker && (
         <TypePicker
           catalog={catalog}

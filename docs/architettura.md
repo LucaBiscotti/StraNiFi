@@ -83,10 +83,11 @@ stringhe JSON, così attraversano il confine tra i due mondi senza problemi di c
 extension/
 ├─ public/manifest.json       manifest MV3 (copiato in dist/ e, con le aggiunte per Firefox, in dist-firefox/)
 ├─ public/icons/              icone dell'estensione (16, 32, 48, 128 px), generate da tools/make-icons.ts
-├─ build.mjs                  esbuild: due bundle IIFE (content.js, main-world.js); --package scrive gli zip in release/
+├─ build.mjs                  esbuild: tre bundle IIFE (content.js, main-world.js, background.js); --package scrive gli zip in release/
 ├─ src/
 │  ├─ content.tsx             avvio
 │  ├─ main-world.ts           lato MAIN world del ponte
+│  ├─ background.ts           apre la chat di un'AI in una finestra normale (solo URL di model/chat-sites.ts)
 │  ├─ bridge.ts               lato content script del ponte
 │  ├─ storage.ts              bozze e test in chrome.storage.local
 │  ├─ settings.ts             impostazioni (lingua, chiusura automatica, Highway)
@@ -95,10 +96,12 @@ extension/
 │  ├─ nifi/                   accesso a NiFi (nessuna logica di dominio)
 │  │  ├─ api.ts               client REST con la sessione dell'utente
 │  │  ├─ detect.ts            versione e stato del login
-│  │  ├─ catalog.ts           tipi disponibili da /flow/runtime-manifest
+│  │  ├─ catalog.ts           tipi disponibili da /flow/runtime-manifest (o catalogo di riserva)
+│  │  ├─ catalog-details.ts   dettagli dei tipi quando il manifest non c'è
 │  │  ├─ snapshot.ts          "fotografia" di un process group, indipendente dalla versione
 │  │  ├─ queues.ts            elenco, contenuto e svuotamento delle code
 │  │  ├─ content-ref.ts       pagina "View content": ref del contenuto, attributi e dettagli
+│  │  ├─ run-state.ts         stato dei processor: lettura per un gruppo intero, avvio/arresto/abilitazione
 │  │  └─ types.ts
 │  ├─ model/                  logica pura, testabile senza browser né NiFi (tranne sync, relayout, highway-run)
 │  └─ ui/                     componenti Preact (structure/, life/, boring/, nifai/, highway/, viewer/)
@@ -108,6 +111,29 @@ extension/
 La regola che tiene in piedi i test: **`model/` non importa niente da `ui/`**, e quasi tutti i suoi moduli non
 chiamano NiFi. I tre che lo fanno (`sync.ts`, `relayout.ts`, `highway-run.ts`) ricevono il client `NiFiApi` come
 parametro, così i test d'integrazione gli passano un client Node con le credenziali di `.env`.
+
+### Catalogo dei componenti (`nifi/catalog.ts`, `nifi/catalog-details.ts`)
+
+Il catalogo dice, per ogni tipo di processor e controller service, property, relationship, scheduling di default e
+interfacce fornite. Di norma arriva in un colpo solo da `GET /flow/runtime-manifest` (una volta per pagina).
+
+Se il manifest fallisce, si passa al **catalogo di riserva**. In NiFi 1.x basta un NAR con la documentazione
+illeggibile (visto con NAR di terze parti) perché la risposta sia 500 per tutti, e su NiFi 2.0.0 in cluster lo fa il
+bug NIFI-14006.
+
+- L'elenco dei tipi viene da `/flow/processor-types` e `/flow/controller-service-types` (`parseTypeLists`). Le
+  definizioni hanno `pending: true` e `Catalog.manifestError` contiene l'errore del manifest.
+- I dettagli si leggono **solo per i tipi usati** (`withDetailsFor`, `loadDetails`):
+  - dalla bozza, dall'import dal canvas, dal picker di Structure (che aspetta i dettagli prima di inserire, perché le
+    relationship principali si scelgono all'inserimento) e da Highway;
+  - se nel flusso c'è già un processor di quel tipo lo si legge (`GET /processors/{id}`);
+  - altrimenti si crea un'istanza in un process group temporaneo `StraNiFi · catalogo (temporaneo)`, figlio di quello
+    aperto, e alla fine il gruppo viene cancellato;
+  - property e relationship dinamiche vengono dalla pagina di documentazione
+    `/nifi-docs/components/<group>/<artifact>/<version>/<type>/index.html` (`parseDocPage`).
+- `Catalog.withDetails` restituisce un nuovo catalogo, così `compile` e la UI si aggiornano. I dettagli letti restano
+  in `chrome.storage.local` per istanza NiFi, con chiave il tipo nel suo bundle. Le letture sono in coda: mai due
+  gruppi temporanei insieme.
 
 ### Moduli del modello
 
@@ -126,6 +152,7 @@ parametro, così i test d'integrazione gli passano un client Node con le credenz
 | `el-functions.ts` | Catalogo delle funzioni dell'Expression Language di NiFi (categoria, esempio da inserire, descrizione in italiano e in inglese) e ricerca, per il riquadro `ui/life/ElHelp.tsx`. |
 | `jolt-engine.ts` | Motore Jolt in TypeScript (shift, default, remove, cardinality, modify, sort, …) per provare la spec dentro StraNiFi; verificato contro il Jolt di NiFi da `test:jolt`. |
 | `boring.ts`, `avro.ts` | Collegamento dei controller service (anche ereditati dai gruppi superiori), parametri, variabili, impostazioni delle code, schema Avro da un esempio. |
+| `state-rows.ts` | Righe della finestra "Processor e code" di Structure (processor con stato, code con i flowfile) da uno `Snapshot`, anche per una bozza legata solo ad alcuni componenti. |
 | `services-admin.ts` | Servizi a livello di controller: elenco, creazione, modifica, attivazione ed eliminazione immediate (non passano dalla bozza). |
 | `ai-format.ts` | nifAI: bozza ↔ formato compatto `stranifi-ai/1` (esportazione per ambito, import tollerante con errori e suggerimenti, elenco delle modifiche), anonimizzazione reversibile, richieste pronte. |
 | `ai-connect.ts` | nifAI senza copia e incolla: chiamata a un modello collegato con l'API compatibile con OpenAI (Ollama, LM Studio, servizi interni), elenco dei modelli, errori spiegati (CORS, http da https, chiave), link alle chat di Claude, ChatGPT e Gemini. Riceve il `fetch` come parametro. |
@@ -286,7 +313,9 @@ Nell'interfaccia italiana si chiama **Autostrade** (in inglese **Highway**); nel
   4. aspetta che tutto sia valido, avvia, esegue i generatori una volta (Run Once), poi controlla lo stato fino a:
      tutti usciti, fermo da 4 s, massimo raggiunto, tempo scaduto o "Interrompi";
   5. ferma il gruppo, legge le code di cattura (attributi e contenuto fino a 1 MB, al massimo 20 flowfile per
-     uscita), le code rimaste piene e i bulletin dei componenti copiati;
+     uscita), le code rimaste piene e i bulletin dei componenti copiati. In un cluster le letture dei flowfile
+     passano il `clusterNodeId` restituito dal listing (NiFi lo richiede) e i generatori hanno
+     `executionNode: PRIMARY`, così ogni campione nasce una volta sola;
   6. ferma, svuota e cancella il gruppo temporaneo (con tentativi ripetuti), a meno che l'utente chieda di tenerlo.
 - `evaluate` confronta il risultato con l'output atteso (conteggi per uscita, attributi, contenuto).
 
@@ -303,6 +332,10 @@ appunti, chat di Claude, ChatGPT o Gemini aperta con la richiesta nell'indirizzo
 il modello collegato nelle impostazioni (`askModel` in `model/ai-connect.ts`, con il `pageFetch` di `nifi/api.ts`
 così la richiesta ha l'origine di NiFi anche su Firefox). La risposta del modello finisce nella stessa casella del
 copia e incolla e un `useEffect` la controlla dopo il ridisegno, quando la bozza ha già gli id brevi appena salvati.
+La chat si apre secondo l'impostazione `aiOpen`: `tab` (`window.open`), `window` (messaggio a `background.ts`, che
+apre una finestra normale anche da una finestra in incognito, solo per gli URL accettati da `isChatUrl` in
+`model/chat-sites.ts`, modulo senza dipendenze perché il bundle di background resti minimo) o `link` (il collegamento
+in una casella da copiare).
 
 ```
  bozza ──exportAi(scope, anonymize)──► { doc, text, ai } ──buildPrompt──► appunti
@@ -394,7 +427,11 @@ la stessa cosa succede se la rotta cambia nella scheda già aperta (`hashchange`
 - Le schede di Processor X ricevono `draft`, `plan` e `update`; `SyncBar` prepara ed esegue la sincronizzazione.
 - `HighwayDialog` è indipendente dalla bozza: legge il process group aperto.
 - Esc: un listener in fase di cattura su `window` chiude solo la finestra di StraNiFi e non lascia arrivare l'evento
-  a NiFi (che altrimenti uscirebbe dal process group).
+  a NiFi (che altrimenti uscirebbe dal process group). Le sottofinestre (avvisi, impostazioni, Processor e code,
+  anteprima, scelta del tipo) montano `<EscClose>`, che le mette in una pila (`pushSubWindow` in `ui/dialog.ts`):
+  Esc chiude prima quella in cima e solo a pila vuota la finestra.
+- Errori e avvisi delle schede passano da `LogButton`: il primo errore resta in vista, il resto sta in una finestra
+  aperta dal pulsante **⚠ Avvisi**, con il numero sul pulsante.
 - Structure ha uno zoom (CSS `zoom` sul disegno, salvato in `localStorage`); i collegamenti a gomito dei rami
   (`BranchWires`) vengono misurati sul DOM e riportati alle coordinate del disegno.
 
