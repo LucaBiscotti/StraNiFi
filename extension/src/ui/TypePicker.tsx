@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Catalog, ProcDef } from '../nifi/catalog.ts';
+import { EscClose } from './EscClose.tsx';
 
 export type PickResult = { kind: 'processor'; def: ProcDef } | { kind: 'funnel' } | { kind: 'group' };
 
@@ -65,6 +66,7 @@ export function TypePicker({ catalog, title, allowFunnel, allowGroup, onPick, on
   const cur = items[active];
   return (
     <div class="picker-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <EscClose onClose={onClose} />
       <div class="picker" onKeyDown={onKey}>
         <header>
           <div class="muted" style={{ marginBottom: '6px' }}>

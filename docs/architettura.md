@@ -26,7 +26,8 @@ compare sul canvas. Per l'ambiente e i comandi vedi [sviluppo.md](sviluppo.md); 
  └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-Il manifest dichiara due content script sulle pagine `http(s)://*/nifi/*`:
+Il manifest dichiara due content script sulle pagine `http(s)://*/nifi/*` (`content.js` anche su
+`http(s)://*/nifi-content-viewer/*`, la pagina "View content" della 1.x, vedi [§4c](#4c-visualizzatore-dei-contenuti)):
 
 | Script | Mondo | Compito |
 | --- | --- | --- |
@@ -82,10 +83,11 @@ stringhe JSON, così attraversano il confine tra i due mondi senza problemi di c
 extension/
 ├─ public/manifest.json       manifest MV3 (copiato in dist/ e, con le aggiunte per Firefox, in dist-firefox/)
 ├─ public/icons/              icone dell'estensione (16, 32, 48, 128 px), generate da tools/make-icons.ts
-├─ build.mjs                  esbuild: due bundle IIFE (content.js, main-world.js); --package scrive gli zip in release/
+├─ build.mjs                  esbuild: tre bundle IIFE (content.js, main-world.js, background.js); --package scrive gli zip in release/
 ├─ src/
 │  ├─ content.tsx             avvio
 │  ├─ main-world.ts           lato MAIN world del ponte
+│  ├─ background.ts           apre la chat di un'AI in una finestra normale (solo URL di model/chat-sites.ts)
 │  ├─ bridge.ts               lato content script del ponte
 │  ├─ storage.ts              bozze e test in chrome.storage.local
 │  ├─ settings.ts             impostazioni (lingua, chiusura automatica, Highway)
@@ -94,18 +96,44 @@ extension/
 │  ├─ nifi/                   accesso a NiFi (nessuna logica di dominio)
 │  │  ├─ api.ts               client REST con la sessione dell'utente
 │  │  ├─ detect.ts            versione e stato del login
-│  │  ├─ catalog.ts           tipi disponibili da /flow/runtime-manifest
+│  │  ├─ catalog.ts           tipi disponibili da /flow/runtime-manifest (o catalogo di riserva)
+│  │  ├─ catalog-details.ts   dettagli dei tipi quando il manifest non c'è
 │  │  ├─ snapshot.ts          "fotografia" di un process group, indipendente dalla versione
 │  │  ├─ queues.ts            elenco, contenuto e svuotamento delle code
+│  │  ├─ content-ref.ts       pagina "View content": ref del contenuto, attributi e dettagli
+│  │  ├─ run-state.ts         stato dei processor: lettura per un gruppo intero, avvio/arresto/abilitazione
 │  │  └─ types.ts
 │  ├─ model/                  logica pura, testabile senza browser né NiFi (tranne sync, relayout, highway-run)
-│  └─ ui/                     componenti Preact (structure/, life/, boring/, nifai/, highway/)
+│  └─ ui/                     componenti Preact (structure/, life/, boring/, nifai/, highway/, viewer/)
 └─ test/                      unit, integrazione, e2e (vedi test.md)
 ```
 
 La regola che tiene in piedi i test: **`model/` non importa niente da `ui/`**, e quasi tutti i suoi moduli non
 chiamano NiFi. I tre che lo fanno (`sync.ts`, `relayout.ts`, `highway-run.ts`) ricevono il client `NiFiApi` come
 parametro, così i test d'integrazione gli passano un client Node con le credenziali di `.env`.
+
+### Catalogo dei componenti (`nifi/catalog.ts`, `nifi/catalog-details.ts`)
+
+Il catalogo dice, per ogni tipo di processor e controller service, property, relationship, scheduling di default e
+interfacce fornite. Di norma arriva in un colpo solo da `GET /flow/runtime-manifest` (una volta per pagina).
+
+Se il manifest fallisce, si passa al **catalogo di riserva**. In NiFi 1.x basta un NAR con la documentazione
+illeggibile (visto con NAR di terze parti) perché la risposta sia 500 per tutti, e su NiFi 2.0.0 in cluster lo fa il
+bug NIFI-14006.
+
+- L'elenco dei tipi viene da `/flow/processor-types` e `/flow/controller-service-types` (`parseTypeLists`). Le
+  definizioni hanno `pending: true` e `Catalog.manifestError` contiene l'errore del manifest.
+- I dettagli si leggono **solo per i tipi usati** (`withDetailsFor`, `loadDetails`):
+  - dalla bozza, dall'import dal canvas, dal picker di Structure (che aspetta i dettagli prima di inserire, perché le
+    relationship principali si scelgono all'inserimento) e da Highway;
+  - se nel flusso c'è già un processor di quel tipo lo si legge (`GET /processors/{id}`);
+  - altrimenti si crea un'istanza in un process group temporaneo `StraNiFi · catalogo (temporaneo)`, figlio di quello
+    aperto, e alla fine il gruppo viene cancellato;
+  - property e relationship dinamiche vengono dalla pagina di documentazione
+    `/nifi-docs/components/<group>/<artifact>/<version>/<type>/index.html` (`parseDocPage`).
+- `Catalog.withDetails` restituisce un nuovo catalogo, così `compile` e la UI si aggiornano. I dettagli letti restano
+  in `chrome.storage.local` per istanza NiFi, con chiave il tipo nel suo bundle. Le letture sono in coda: mai due
+  gruppi temporanei insieme.
 
 ### Moduli del modello
 
@@ -124,12 +152,14 @@ parametro, così i test d'integrazione gli passano un client Node con le credenz
 | `el-functions.ts` | Catalogo delle funzioni dell'Expression Language di NiFi (categoria, esempio da inserire, descrizione in italiano e in inglese) e ricerca, per il riquadro `ui/life/ElHelp.tsx`. |
 | `jolt-engine.ts` | Motore Jolt in TypeScript (shift, default, remove, cardinality, modify, sort, …) per provare la spec dentro StraNiFi; verificato contro il Jolt di NiFi da `test:jolt`. |
 | `boring.ts`, `avro.ts` | Collegamento dei controller service (anche ereditati dai gruppi superiori), parametri, variabili, impostazioni delle code, schema Avro da un esempio. |
+| `state-rows.ts` | Righe della finestra "Processor e code" di Structure (processor con stato, code con i flowfile) da uno `Snapshot`, anche per una bozza legata solo ad alcuni componenti. |
 | `services-admin.ts` | Servizi a livello di controller: elenco, creazione, modifica, attivazione ed eliminazione immediate (non passano dalla bozza). |
 | `ai-format.ts` | nifAI: bozza ↔ formato compatto `stranifi-ai/1` (esportazione per ambito, import tollerante con errori e suggerimenti, elenco delle modifiche), anonimizzazione reversibile, richieste pronte. |
 | `ai-connect.ts` | nifAI senza copia e incolla: chiamata a un modello collegato con l'API compatibile con OpenAI (Ollama, LM Studio, servizi interni), elenco dei modelli, errori spiegati (CORS, http da https, chiave), link alle chat di Claude, ChatGPT e Gemini. Riceve il `fetch` come parametro. |
 | `ai-prompts.ts` | nifAI fuori dalla scheda: richiesta e risposta per un processor (Life, "Fatti aiutare dall'AI") e pacchetto di debug di un test di Highway. |
 | `highway.ts` | Modello dei test: grafo, percorso, uscite, campioni, attese e confronto. |
 | `highway-run.ts` | Esecuzione di un test su NiFi. |
+| `content-view.ts`, `parquet.ts`, `avro-file.ts`, `compress.ts` | Visualizzatore dei contenuti: formati, testo, ricerca, lettori Parquet e Avro, decompressione (vedi [§4c](#4c-visualizzatore-dei-contenuti)). |
 
 ## 3. Processor X: dalla bozza al canvas
 
@@ -283,7 +313,9 @@ Nell'interfaccia italiana si chiama **Autostrade** (in inglese **Highway**); nel
   4. aspetta che tutto sia valido, avvia, esegue i generatori una volta (Run Once), poi controlla lo stato fino a:
      tutti usciti, fermo da 4 s, massimo raggiunto, tempo scaduto o "Interrompi";
   5. ferma il gruppo, legge le code di cattura (attributi e contenuto fino a 1 MB, al massimo 20 flowfile per
-     uscita), le code rimaste piene e i bulletin dei componenti copiati;
+     uscita), le code rimaste piene e i bulletin dei componenti copiati. In un cluster le letture dei flowfile
+     passano il `clusterNodeId` restituito dal listing (NiFi lo richiede) e i generatori hanno
+     `executionNode: PRIMARY`, così ogni campione nasce una volta sola;
   6. ferma, svuota e cancella il gruppo temporaneo (con tentativi ripetuti), a meno che l'utente chieda di tenerlo.
 - `evaluate` confronta il risultato con l'output atteso (conteggi per uscita, attributi, contenuto).
 
@@ -300,6 +332,10 @@ appunti, chat di Claude, ChatGPT o Gemini aperta con la richiesta nell'indirizzo
 il modello collegato nelle impostazioni (`askModel` in `model/ai-connect.ts`, con il `pageFetch` di `nifi/api.ts`
 così la richiesta ha l'origine di NiFi anche su Firefox). La risposta del modello finisce nella stessa casella del
 copia e incolla e un `useEffect` la controlla dopo il ridisegno, quando la bozza ha già gli id brevi appena salvati.
+La chat si apre secondo l'impostazione `aiOpen`: `tab` (`window.open`), `window` (messaggio a `background.ts`, che
+apre una finestra normale anche da una finestra in incognito, solo per gli URL accettati da `isChatUrl` in
+`model/chat-sites.ts`, modulo senza dipendenze perché il bundle di background resti minimo) o `link` (il collegamento
+in una casella da copiare).
 
 ```
  bozza ──exportAi(scope, anonymize)──► { doc, text, ai } ──buildPrompt──► appunti
@@ -340,6 +376,50 @@ copia e incolla e un `useEffect` la controlla dopo il ridisegno, quando la bozza
 `test:ai` (integrazione) prova il giro completo su tutti i flussi di prova di NiFi: import, esportazione, import della
 risposta senza modifiche, con e senza anonimizzazione; la bozza e il piano devono restare identici.
 
+## 4c. Visualizzatore dei contenuti
+
+"View content" di NiFi apre una pagina con l'indirizzo REST del contenuto nel parametro `ref`: sulla 1.x
+`/nifi-content-viewer/?ref=…`, sulla 2.x la rotta `/nifi/#/content-viewer?ref=…&mimeType=…`. All'avvio `content.tsx`
+chiede a `viewerTarget` (`nifi/content-ref.ts`) se la pagina è una di queste: in quel caso non monta i pulsanti della
+barra ma solo `ui/viewer/ViewerRoot.tsx`, in un suo shadow DOM (`#stranifi-viewer`) sopra la pagina di NiFi. Sulla 2.x
+la stessa cosa succede se la rotta cambia nella scheda già aperta (`hashchange`).
+
+```
+ ref ──parseRef──► coda (connessione + flowfile) | provenance (evento + input/output)
+        │
+        ├─ fetchDetails ──► attributi, dettagli (coda, età, claim / evento), nome della connessione
+        └─ api.bytes(contentPath) ──► byte ──analyze──► formato (+ gzip decompresso, codifica)
+                                                 │
+                     testo ── prettyJson / prettyXml / parseCsv / hexDump ──► TextView (righe visibili)
+                     Parquet / Avro ── readParquet / readAvroFile ──► record ──► TableView, JSON, schema
+```
+
+- `model/content-view.ts` (puro): riconoscimento del formato (firme dei file, poi testo, poi `mime.type` e nome),
+  codifiche, JSON indentato **senza** `JSON.parse` dei valori (i numeri lunghi restano esatti), XML indentato, CSV
+  secondo RFC 4180 con separatore indovinato, tabelle, esadecimale, righe e ricerca.
+- `model/parquet.ts`: lettore Parquet senza dipendenze. Footer e intestazioni delle pagine in Thrift compact (lettore
+  generico id del campo → valore), pagine dati v1 e v2 e dizionari, codifiche PLAIN, RLE/bit-packed, dizionario,
+  DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, BYTE_STREAM_SPLIT; i record annidati (liste, mappe,
+  gruppi) vengono ricostruiti dai livelli di ripetizione e definizione (algoritmo di Dremel), poi le annotazioni LIST
+  e MAP diventano array e oggetti. Valori: stringhe, decimali (numero se esatto, altrimenti testo), date, orari,
+  timestamp in ms/µs/ns e INT96, UUID, interi a 64 bit oltre 2^53 come testo.
+- `model/avro-file.ts`: Object Container File di Avro (schema nell'intestazione, blocchi null/deflate/snappy), tipi
+  con nome, unioni, tipi logici.
+- `model/compress.ts`: snappy e LZ4 (blocco e cornice Hadoop) scritti a mano, gzip e deflate con
+  `DecompressionStream`. ZSTD, BROTLI e LZO non ci sono: messaggio chiaro e vista esadecimale.
+- `TextView` disegna solo le righe visibili (altezza fissa di 18 px): le righe lunghe vengono spezzate a 4000
+  caratteri, o alla larghezza della finestra con **A capo**, così un JSON minificato da decine di MB si scorre. La
+  ricerca (`findMatches`) lavora sul testo intero, con offset assoluti; per ogni riga visibile una ricerca binaria
+  trova le occorrenze da evidenziare. Ctrl+A segna "tutto selezionato" e Ctrl+C copia il testo intero, perché le
+  righe non disegnate non sono selezionabili.
+- `TableView` fa lo stesso con le righe della tabella; la ricerca evidenzia le righe (`matchRows`).
+- La tastiera (Ctrl+F, F3, Ctrl+G, Ctrl+A/C, Esc) è ascoltata in cattura su `window`, così Ctrl+F non apre la ricerca
+  del browser.
+- ◀ ▶: `listQueue` elenca la coda (al massimo 100 flowfile, limite di NiFi); `siblingRef` costruisce il `ref` di un
+  altro flowfile (con il `clusterNodeId` giusto in un cluster) e `history.replaceState` aggiorna l'indirizzo.
+- Preferenze del visualizzatore (pannello degli attributi aperto/largo/chiuso, a capo) nel `localStorage` della
+  pagina; l'impostazione "apri con StraNiFi" in `settings.ts`.
+
 ## 5. Interfaccia
 
 - `App.tsx` tiene la bozza (`useState`), il piano (`useMemo(compile)`) e il catalogo; salva la bozza a ogni modifica.
@@ -347,7 +427,11 @@ risposta senza modifiche, con e senza anonimizzazione; la bozza e il piano devon
 - Le schede di Processor X ricevono `draft`, `plan` e `update`; `SyncBar` prepara ed esegue la sincronizzazione.
 - `HighwayDialog` è indipendente dalla bozza: legge il process group aperto.
 - Esc: un listener in fase di cattura su `window` chiude solo la finestra di StraNiFi e non lascia arrivare l'evento
-  a NiFi (che altrimenti uscirebbe dal process group).
+  a NiFi (che altrimenti uscirebbe dal process group). Le sottofinestre (avvisi, impostazioni, Processor e code,
+  anteprima, scelta del tipo) montano `<EscClose>`, che le mette in una pila (`pushSubWindow` in `ui/dialog.ts`):
+  Esc chiude prima quella in cima e solo a pila vuota la finestra.
+- Errori e avvisi delle schede passano da `LogButton`: il primo errore resta in vista, il resto sta in una finestra
+  aperta dal pulsante **⚠ Avvisi**, con il numero sul pulsante.
 - Structure ha uno zoom (CSS `zoom` sul disegno, salvato in `localStorage`); i collegamenti a gomito dei rami
   (`BranchWires`) vengono misurati sul DOM e riportati alle coordinate del disegno.
 

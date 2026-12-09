@@ -14,9 +14,11 @@ tutte le istanze di NiFi aperte in quel browser:
 | --- | --- |
 | **Lingua** | italiano o inglese; cambia subito, senza ricaricare |
 | **Chiudi Processor X dopo una creazione o un aggiornamento riusciti** | la finestra si chiude da sola e resta il canvas con il risultato |
+| **Structure: mostra sui processor lo stato su NiFi** | simbolo dello stato (▶ ■ ⊘ ⚠) sui box dei processor già su NiFi, aggiornato ogni 15 s; attiva di default |
 | **Autostrade: processor provati di recente in cima all'elenco** | quanti (0 = nessuno) |
 | **Autostrade: tempo massimo di un test nuovo** | in secondi; ogni test può poi cambiarlo |
 | **nifAI: modello AI collegato** | facoltativo: indirizzo, modello e (solo se serve) chiave di un modello AI locale o aziendale, vedi [§1.8](#18-nifai-farsi-aiutare-da-unai) |
+| **Apri "View content" di NiFi con il visualizzatore di StraNiFi** | acceso: il contenuto dei flowfile si apre subito con StraNiFi; spento: solo il bottone **Apri con StraNiFi**, vedi [§3](#3-contenuto-dei-flowfile-view-content) |
 
 ## 1. Processor X
 
@@ -128,10 +130,35 @@ Nelle property si possono usare dei segnaposto, sostituiti alla creazione:
 
 Lo schema in cima all'editor mostra chi arriva a quale componente, tappa per tappa.
 
-### 1.3 Zoom e Riallinea
+### 1.3 Zoom, process group compattati, stato e code, Riallinea
 
 - **Zoom** della vista di Structure: i pulsanti **−**, **%** (torna al 100%), **+** e **⤢** (adatta alla finestra) in
   basso, oppure **Ctrl + rotellina**. Lo zoom viene ricordato.
+- **Process group compattati**: di default un process group è un box chiuso con il riepilogo del contenuto (es.
+  "4 processor · 1 process group"). Un clic sul box lo apre, **▾ compatta** lo richiude; **▾▣** e **▸▣** accanto
+  allo zoom aprono o compattano tutti i gruppi. Un gruppo creato nella bozza (con **+** o raggruppando) si apre da
+  solo, quelli importati dal canvas partono chiusi. I gruppi aperti vengono ricordati.
+- **Stato su NiFi**: per un flusso già su NiFi, davanti al nome di ogni processor c'è il suo stato: **▶** in
+  esecuzione, **■** fermo, **⊘** disabilitato, **⚠** fermo con configurazione non valida. Si aggiorna ogni 15 secondi;
+  si spegne dalle impostazioni (⚙).
+- **Processor disabilitati**: il pulsante **⊘** accanto allo zoom (o l'impostazione "Nascondi i processor
+  disabilitati") li riduce a una riga sottile "⊘ nome", così non ingombrano. La stessa impostazione fa partire
+  Processor e code con il filtro "Tutti tranne i disabilitati".
+- **⚠ Avvisi**: errori e avvisi della scheda non sono più in fondo alla pagina. Il primo errore resta in vista; il
+  pulsante, con il numero di avvisi, apre una finestra con l'elenco completo.
+- **Esc** chiude solo la sottofinestra aperta (avvisi, impostazioni, Processor e code…); premuto di nuovo chiude
+  StraNiFi.
+- **☑ Processor e code** (in basso, solo per un flusso già su NiFi) apre due checklist:
+  - **Processor**: tutti i processor del flusso, anche nei sottogruppi, con il loro stato. Si filtrano per testo o
+    per stato, si spuntano (quelli selezionati in Structure arrivano già spuntati) e si **Avviano**, **Fermano**,
+    **Abilitano** o **Disabilitano**. Ogni pulsante agisce solo su quelli per cui ha senso (Ferma solo gli avviati,
+    Abilita solo i disabilitati); un disabilitato da avviare viene prima abilitato, un avviato da disabilitare
+    prima fermato.
+  - **Code**: le connessioni con il numero di flowfile in coda (di default solo quelle non vuote). Si spuntano quelle
+    da svuotare e **Svuota le selezionate**, con conferma.
+
+  Le azioni partono **subito su NiFi**, senza passare dalla bozza e dall'anteprima. Gli errori dei singoli
+  processor (es. "non valido, NiFi non lo avvia") vengono elencati.
 - **⟲ Riallinea** mette in ordine sul canvas di NiFi i componenti del flusso, come se fossero appena stati creati.
   Le code che passerebbero sopra ad altri componenti (anche componenti non gestiti dalla bozza) vengono fatte girare
   al largo con delle pieghe, quando c'è un percorso libero. Prima chiede conferma indicando quanti componenti e
@@ -303,6 +330,14 @@ Accanto ai pulsanti di copia (nella scheda nifAI, in Life e in Autostrade) ci so
   scheda del browser, con il tuo account e il tuo abbonamento. Se la richiesta non è troppo lunga è già scritta nella
   chat, da controllare e inviare; altrimenti si incolla con **Ctrl+V**. La risposta si incolla poi in StraNiFi come
   sempre.
+
+  **NiFi in incognito.** In una finestra in incognito non si è loggati alla chat. In ⚙ → **Come aprire la chat**:
+  - **in una scheda nuova** (predefinito);
+  - **in una finestra normale**: la chat si apre in una finestra non in incognito, dove si è già loggati. Da una
+    finestra in incognito serve che StraNiFi sia abilitata in incognito (pagina delle estensioni → Dettagli →
+    "Consenti in modalità di navigazione in incognito"), altrimenti StraNiFi non può aprire la finestra;
+  - **solo il collegamento**: non si apre niente; compare il collegamento con **Copia collegamento**, da incollare
+    dove si vuole.
 - **Invia a *modello***: c'è solo se nelle impostazioni (⚙) è collegato un modello. La richiesta parte da sola, si
   vede l'attesa (con **Interrompi**) e la risposta compare nella casella, già controllata: resta da premere **Carica
   nella bozza** (o **Applica al processor** in Life). In Autostrade la spiegazione compare sotto il pulsante.
@@ -346,7 +381,8 @@ manda i flowfile di esempio, cattura quello che esce da ogni uscita, e alla fine
 ### 2.1 SINGLE: un processor
 
 1. Seleziona il processor sul canvas prima di aprire Autostrade, oppure sceglilo nell'elenco a sinistra (in cima ci sono
-   gli ultimi provati).
+   gli ultimi provati). Il menu accanto alla ricerca filtra per stato (tutti, tutti tranne i disabilitati, in
+   esecuzione, fermi, disabilitati), con il numero di processor per ciascuno.
 2. **Ingresso**: uno o più esempi, ciascuno con contenuto (JSON, CSV, testo; **{ }** lo indenta), attributi e numero
    di copie. **📂 File** carica il contenuto da un file, anche binario (immagini, PDF, archivi…): viaggia codificato e
    il processor lo riceve com'è.
@@ -413,7 +449,58 @@ La vista **SUITE** elenca i test salvati nel process group aperto (SINGLE e FLOW
 l'altro e mostra l'esito di ognuno (✓ riuscito, ✗ controlli falliti, ⚠ errore); **Apri** porta al test. Comodo dopo una
 modifica al flusso, per vedere che i casi di prima funzionano ancora.
 
-## 3. Domande frequenti
+## 3. Contenuto dei flowfile ("View content")
+
+Quando in NiFi apri il contenuto di un flowfile (dalla lista di una coda, **View content**, o dalla provenance), al
+posto del visualizzatore di NiFi compare quello di StraNiFi, sulla 1.x e sulla 2.x. In alto a destra
+**Visualizzatore di NiFi** lo nasconde e lascia il bottone **Apri con StraNiFi** per tornarci. Dalle impostazioni (⚙)
+si può partire sempre dal visualizzatore di NiFi, con il solo bottone.
+
+**Formati.** StraNiFi riconosce il formato dai byte, dall'attributo `mime.type` e dal nome del file, e sceglie la vista:
+
+| Contenuto | Viste |
+| --- | --- |
+| JSON | **Formattato** (indentato; i numeri lunghi restano esatti), **Originale**, **Esadecimale** |
+| JSON a righe (NDJSON) | **Formattato**, **Tabella** (una riga per oggetto), **Originale** |
+| XML | **Formattato** (indentato), **Originale** |
+| CSV | **Tabella** (separatore automatico o scelto: virgola, punto e virgola, tab, barra), **Testo** |
+| Parquet | **Tabella**, **JSON** (i record), **Schema** (con righe, gruppi, compressione, metadati) |
+| Avro (con lo schema incorporato) | **Tabella**, **JSON**, **Schema** |
+| gzip | decompresso al volo, poi come il contenuto che c'è dentro |
+| immagini, PDF | l'immagine (clic per le dimensioni reali), il PDF |
+| altro testo, binario | **Testo**, **Esadecimale** |
+
+Per i testi si può cambiare la **codifica** (UTF-8, Latin-1, UTF-16) e attivare **A capo**. Parquet si legge senza
+compressione o con SNAPPY, GZIP, LZ4; con ZSTD o BROTLI compare un messaggio e resta la vista esadecimale. Avro senza
+compressione, deflate o snappy. Parquet e Avro mostrano al massimo 100.000 righe. Sopra i 50 MB StraNiFi chiede prima
+di caricare il contenuto.
+
+**Cercare.** **Ctrl+F** (o **Cerca**) apre la ricerca: tutte le occorrenze evidenziate, il conteggio, **Invio** /
+**F3** alla successiva, **Maiusc+Invio** alla precedente, e i pulsanti **Aa** (maiuscole), **ab** (parola intera),
+**.\*** (espressione regolare). Cerca in tutto il contenuto, anche nelle righe non ancora visibili. Nella tabella
+evidenzia le righe che contengono il testo; **solo righe trovate** nasconde le altre. **Ctrl+G** porta a una riga.
+**Esc** chiude la ricerca.
+
+**Copiare e aprire altrove.**
+
+- **Copia tutto** (oppure **Ctrl+A** e poi **Ctrl+C**) mette negli appunti tutto quello che mostra la vista: il testo
+  formattato, il JSON dei record, la tabella separata da tab (si incolla in Excel). Poi lo incolli in Notepad++ o dove
+  vuoi con **Ctrl+V**, senza salvare un file. Un'estensione del browser non può avviare Notepad++ da sola.
+- **Apri in una scheda** apre la vista in una scheda del browser: immagini e PDF nel loro formato, il JSON con il
+  visualizzatore JSON del browser, il resto come testo.
+- **Scarica** salva il contenuto originale con l'estensione giusta; **Scarica questa vista** salva quello che vedi
+  (JSON formattato, tabella come CSV, schema…).
+
+**Attributi.** Il pannello a destra (**Attributi**) mostra gli attributi del flowfile, i principali in cima
+(`filename`, `path`, `mime.type`, `uuid`…). Si filtra per nome o valore, un clic su un valore (o su un nome) lo copia,
+**JSON** e **Testo** copiano tutti gli attributi. **⇤** lo allarga, **×** lo chiude. Sotto, i **Dettagli**: da quanto è
+in coda, l'età, la penalità, il content claim; per la provenance l'evento, il componente e, barrato, il valore
+dall'altra parte dell'evento.
+
+**Altri flowfile della coda.** Con **◀ ▶** in alto si passa al flowfile precedente o successivo della stessa coda (tra
+i primi 100 che NiFi elenca), senza tornare alla lista.
+
+## 4. Domande frequenti
 
 **Ho chiuso la finestra senza applicare: ho perso tutto?** No, la bozza è salvata nel browser. Si perde solo
 cancellando i dati dell'estensione o con **Nuova bozza** / **Svuota**.
@@ -436,6 +523,12 @@ quel servizio, e solo quando premi **Invia a…**. I valori sensibili non vengon
 e valori dei parametri, ma restano i nomi di processor, property, attributi e flussi (vedi
 [sicurezza.md](sicurezza.md)). Prima di incollare il flusso in un servizio esterno, verifica che sia consentito dalle
 regole della tua organizzazione.
+
+**Compare l'avviso "NiFi non fornisce il catalogo completo dei componenti"?** Il tuo NiFi non riesce a dare l'elenco
+completo dei componenti (succede, per esempio, con alcuni NAR di terze parti). StraNiFi funziona lo stesso: quando usi
+un tipo per la prima volta ne legge i dettagli creando per un attimo un gruppo `StraNiFi · catalogo (temporaneo)` nel
+process group aperto, che poi cancella. Ogni tipo si legge una volta sola. Serve il permesso di modificare il gruppo
+aperto.
 
 **Funziona su Firefox?** Sì, da Firefox 128 (vedi il [README](../README.md) per caricarla). Il comportamento è lo
 stesso di Chrome ed Edge.

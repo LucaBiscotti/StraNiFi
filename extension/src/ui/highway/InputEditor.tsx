@@ -140,8 +140,8 @@ export function InputEditor({ test, update, start, incoming, api, flow }: {
       const picked: Sample[] = [];
       for (const e of queued) {
         for (const f of (await listQueue(api, e.id)).slice(0, 5 - picked.length)) {
-          const { attributes, size } = await flowFileAttributes(api, e.id, f.uuid);
-          const c = await flowFileContent(api, e.id, f.uuid, size, MAX_SAMPLE);
+          const { attributes, size } = await flowFileAttributes(api, e.id, f.uuid, f.clusterNodeId);
+          const c = await flowFileContent(api, e.id, f.uuid, size, MAX_SAMPLE, f.clusterNodeId);
           if (c.content === undefined && c.base64 === undefined) continue;
           picked.push({
             content: c.content ?? c.base64!,

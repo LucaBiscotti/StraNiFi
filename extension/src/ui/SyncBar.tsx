@@ -9,6 +9,7 @@ import type { NiFiApi } from '../nifi/api.ts';
 import type { NiFiInfo } from '../nifi/detect.ts';
 import { getSettings } from '../settings.ts';
 import { closeDialog } from './dialog.ts';
+import { EscClose } from './EscClose.tsx';
 
 interface Props {
   draft: StructureDraft;
@@ -81,6 +82,7 @@ export function SyncBar({ draft, plan, update, api, adapter, info, disabled, onD
       </button>
       {prepared && (
         <div class="picker-overlay" onMouseDown={(e) => e.target === e.currentTarget && setPrepared(null)}>
+          <EscClose onClose={() => setPrepared(null)} />
           <div class="picker preview">
             <header>
               <b>{draft.target ? `Modifiche a "${draft.target.name}"` : `Nuovo flusso "${draft.name}"`}</b>

@@ -5,12 +5,14 @@
 import { Fragment } from 'preact';
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { Catalog } from '../../nifi/catalog.ts';
+import type { ShownState } from '../../nifi/run-state.ts';
 import { shortType } from '../../nifi/types.ts';
 import {
   branchesOf,
   linkName,
   relsOf,
   resolveRel,
+  walk,
   type Branch,
   type FlowNode,
   type Lane,
@@ -28,6 +30,42 @@ export interface ChainCtx {
   onAddLane: (scopeUid: string) => void;
   /** Aggiunge (on) o toglie una relationship da un ramo di un processor. */
   onBranchRel: (ownerUid: string, branchUid: string, rel: string, on: boolean) => void;
+  /** Process group mostrati aperti (gli altri sono compattati in un box). */
+  openGroups: Set<string>;
+  onToggleGroup: (uid: string, open: boolean) => void;
+  /** Stato su NiFi dei processor, per id NiFi (assente se l'opzione è spenta o il flusso non è su NiFi). */
+  runStates?: Map<string, ShownState>;
+  /** Processor disabilitati su NiFi ridotti a una riga, senza note (restano al loro posto nella catena). */
+  hideDisabled?: boolean;
+}
+
+const RUN_SYMBOL: Record<ShownState, { sym: string; title: string }> = {
+  running: { sym: '▶', title: 'In esecuzione su NiFi' },
+  stopped: { sym: '■', title: 'Fermo su NiFi' },
+  disabled: { sym: '⊘', title: 'Disabilitato su NiFi' },
+  invalid: { sym: '⚠', title: 'Fermo su NiFi, configurazione non valida' },
+  validating: { sym: '…', title: 'NiFi sta validando la configurazione' },
+};
+
+function RunState({ node, ctx }: { node: FlowNode; ctx: ChainCtx }) {
+  const id = ctx.draft.bindings[node.uid];
+  const st = id ? ctx.runStates?.get(id) : undefined;
+  if (!st) return null;
+  const r = RUN_SYMBOL[st];
+  return (
+    <span class={'run-st ' + st} title={r.title}>
+      {r.sym}
+    </span>
+  );
+}
+
+/** Quanti processor e process group ci sono dentro un gruppo (anche annidati). */
+function groupSummary(node: Extract<FlowNode, { kind: 'group' }>): string {
+  let procs = 0;
+  let groups = 0;
+  walk(node.chain, (n) => (n.kind === 'processor' ? procs++ : n.kind === 'group' && groups++));
+  for (const l of node.lanes) walk(l.chain, (n) => (n.kind === 'processor' ? procs++ : n.kind === 'group' && groups++));
+  return `${procs} processor${groups ? ` · ${groups} process group` : ''}`;
 }
 
 export function actionShort(a: RelAction, draft: StructureDraft): string {
@@ -170,10 +208,31 @@ function Card({ node, ctx, notesBelow }: { node: FlowNode; ctx: ChainCtx; notesB
     );
   }
   if (node.kind === 'group') {
+    const open = ctx.openGroups.has(node.uid);
     return (
-      <div class={'card group' + (sel ? ' sel' : '')} onClick={click} data-uid={node.uid}>
+      <div
+        class={'card group' + (sel ? ' sel' : '') + (open ? '' : ' collapsed')}
+        onClick={(e) => {
+          // un clic su un gruppo compattato lo apre (e lo seleziona)
+          if (!open) ctx.onToggleGroup(node.uid, true);
+          click(e);
+        }}
+        title={open ? undefined : "Clicca per vedere i componenti all'interno"}
+        data-uid={node.uid}
+      >
         {badge}
+        <button
+          class="grp-toggle"
+          title={open ? 'Compatta il process group' : "Mostra i componenti all'interno"}
+          onClick={(e) => {
+            e.stopPropagation();
+            ctx.onToggleGroup(node.uid, !open);
+          }}
+        >
+          {open ? '▾ compatta' : '▸ apri'}
+        </button>
         <div class="name">▣ {node.name}</div>
+        {!open && <div class="grp-sum">{groupSummary(node)}</div>}
         <div class="type">
           Process Group · porte in/out automatiche{goto ? ` · poi → ${goto}` : ''}
         </div>
@@ -186,13 +245,24 @@ function Card({ node, ctx, notesBelow }: { node: FlowNode; ctx: ChainCtx; notesB
       </div>
     );
   }
+  const id = ctx.draft.bindings[node.uid];
+  if (ctx.hideDisabled && id && ctx.runStates?.get(id) === 'disabled') {
+    return (
+      <div class={'card disabled-min' + (sel ? ' sel' : '')} onClick={click} data-uid={node.uid} title="Disabilitato su NiFi (nascosto: si mostra dalle impostazioni o con ⊘ accanto allo zoom)">
+        <span class="name">⊘ {node.name}</span>
+      </div>
+    );
+  }
   const def = ctx.catalog.processor(node.ref);
   const changed = (node.touched?.length ?? 0) > 0 || !!node.schedulingTouched;
   const missingMain = !node.mainRels.length;
   return (
     <div class={'card' + (sel ? ' sel' : '')} onClick={click} data-uid={node.uid}>
       {badge}
-      <div class="name">{node.name}</div>
+      <div class="name">
+        <RunState node={node} ctx={ctx} />
+        {node.name}
+      </div>
       <div class="type">
         {def ? def.shortName : shortType(node.ref.type) + ' (non disponibile)'}
         {changed ? ' · modificato' : ''}
@@ -234,7 +304,7 @@ export function ChainView({ chainId, chain, ctx }: { chainId: string; chain: Flo
               <Card node={node} ctx={ctx} notesBelow={branches.length > 0} />
               {/* Accanto ai rami la riga è più alta del box: la linea principale continua fino al prossimo nodo. */}
               {branches.length > 0 && <div class="stem" />}
-              {node.kind === 'group' && (
+              {node.kind === 'group' && ctx.openGroups.has(node.uid) && (
                 <div class="group-box">
                   <div class="group-label">in ↓</div>
                   <ScopeView scopeUid={node.uid} chainId={node.uid} chain={node.chain} lanes={node.lanes} ctx={ctx} />

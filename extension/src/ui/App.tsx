@@ -4,9 +4,10 @@ import { compile } from '../model/compile.ts';
 import { defaultDraft, type StructureDraft } from '../model/structure.ts';
 import type { NiFiApi } from '../nifi/api.ts';
 import { loadCatalog, type Catalog } from '../nifi/catalog.ts';
+import { bindDetails, collectRefs, withDetailsFor } from '../nifi/catalog-details.ts';
 import type { NiFiInfo } from '../nifi/detect.ts';
 import { loadDraft, saveDraft } from '../storage.ts';
-import { setDialogCloser } from './dialog.ts';
+import { closeTopSubWindow, hasSubWindow, setDialogCloser } from './dialog.ts';
 import { Header } from './Header.tsx';
 import { HighwayDialog } from './highway/HighwayDialog.tsx';
 import { X_SVG } from './icons.tsx';
@@ -35,11 +36,21 @@ export function App(props: AppProps) {
     // i suoi gestori (un popup interno si chiude prima della finestra); l'host non lascia uscire l'evento.
     const inside = (e: Event) => e.composedPath().some((n) => (n as HTMLElement).id === 'stranifi-root');
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || inside(e)) return;
+      if (e.key !== 'Escape') return;
+      // Una sottofinestra aperta (avvisi, Processor e code, impostazioni…): Esc chiude solo quella.
+      if (hasSubWindow() || (e.type === 'keyup' && subClosed)) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        if (e.type === 'keydown') subClosed = closeTopSubWindow();
+        else subClosed = false;
+        return;
+      }
+      if (inside(e)) return;
       e.stopImmediatePropagation();
       e.preventDefault();
       if (e.type === 'keydown') setOpen(null);
     };
+    let subClosed = false;
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
     return () => {
@@ -80,12 +91,26 @@ function XDialog({ api, adapter, info, onClose }: AppProps & { onClose: () => vo
   const [focus, setFocus] = useState<string | undefined>();
   const plan = useMemo(() => (draft && catalog ? compile(draft, catalog) : null), [draft, catalog]);
 
+  const [details, setDetails] = useState<{ loading?: number; error?: string; failed?: string[] }>({});
+
   useEffect(() => {
     loadDraft().then((d) => setDraft(d ?? defaultDraft()));
     loadCatalog(api)
       .then(setCatalog)
       .catch((e) => setError(`Impossibile leggere i tipi di processor da NiFi: ${e.message}`));
+    bindDetails({
+      api,
+      groupId: () => adapter.currentGroupId(),
+      setCatalog: (fn) => setCatalog((c) => (c ? fn(c) : c)),
+      onState: setDetails,
+    });
+    return () => bindDetails(undefined);
   }, []);
+
+  // Catalogo di riserva: i tipi usati dalla bozza (anche importata o arrivata da nifAI) devono avere i dettagli.
+  useEffect(() => {
+    if (draft && catalog?.manifestError) withDetailsFor(catalog, collectRefs(draft));
+  }, [draft, catalog]);
 
   const update = (fn: (d: StructureDraft) => void) =>
     setDraft((prev) => {
@@ -115,6 +140,15 @@ function XDialog({ api, adapter, info, onClose }: AppProps & { onClose: () => vo
           <div class="banner exp">
             Questa versione di NiFi è supportata in via sperimentale: la creazione funziona, l'integrazione con la pagina è
             ridotta (il canvas si aggiorna al prossimo refresh automatico).
+          </div>
+        )}
+        {catalog?.manifestError && (
+          <div class="banner exp">
+            NiFi non fornisce il catalogo completo dei componenti (runtime-manifest in errore). StraNiFi legge i dettagli di
+            un tipo quando lo usi, creandone per un attimo un'istanza in un gruppo temporaneo che poi cancella.
+            {details.loading ? ` Lettura dei dettagli di ${details.loading} tipi…` : ''}
+            {details.error ? ` Impossibile leggere i dettagli: ${details.error}` : ''}
+            {details.failed?.length ? ` Dettagli non disponibili per: ${details.failed.map((t) => t.split('.').pop()).join(', ')}.` : ''}
           </div>
         )}
         {error ? (
