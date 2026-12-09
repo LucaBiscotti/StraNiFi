@@ -261,8 +261,12 @@ Senza un modello collegato StraNiFi **non manda niente da solo** a servizi ester
 valori predefiniti, i processor con id brevi (`p1`, `p2`, …) e i nomi brevi dei tipi. Sul flusso "StraNiFi demo" è
 circa il 90% più corto del JSON di NiFi. Si sceglie:
 
-- **Cosa mandare**: tutto il flusso, un solo process group oppure solo alcuni processor (in questo caso la risposta
-  può cambiare la configurazione di quei processor, non la forma del flusso);
+- **Cosa mandare**: tutto il flusso, un solo process group oppure **solo una parte**. La parte si sceglie come il
+  tratto di Autostrade (FLOW): un elenco di tutti i componenti (rami e contenuto dei gruppi rientrati), con la spunta
+  per includere o escludere (un gruppo escluso porta via il suo contenuto), **▶** per partire da un componente (si
+  tiene solo quello che viene dopo) e **■** per fermarsi dopo un componente. **Tutti**, **Nessuno** e **Dalla
+  selezione del canvas** (per una bozza legata a NiFi) fanno prima; il contatore dice quanti processor finiscono nel
+  documento. In questo caso la risposta può cambiare la configurazione di quei processor, non la forma del flusso;
 - **Anonimizza**: host, indirizzi IP, email e valori dei parametri diventano segnaposto (`HOST_1`, `IP_1`,
   `VALUE_1`, …). StraNiFi si ricorda a cosa corrispondono e li rimette quando incolli la risposta;
 - **Cosa chiedere**: **Modifica** (scrivi tu la richiesta, es. "dopo InvokeHTTP manda gli errori nel gestore

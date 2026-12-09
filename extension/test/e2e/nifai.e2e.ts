@@ -218,6 +218,24 @@ try {
   await (await target.page())?.close();
   await page.bringToFront();
 
+  // ------------------------------------------------ selezione come il tratto di Autostrade: da Jolt a "Segna origine"
+  await page.select($('.nifai select'), 'processors');
+  await page.waitForSelector($('.nifai-sel .node-list li'));
+  const rows = await page.$$($('.nifai-sel .node-list li'));
+  await (await rows[1].$$('.role-btn'))[0].click(); // ▶ su JoltTransformJSON
+  await (await rows[2].$$('.role-btn'))[1].click(); // ■ su UpdateAttribute
+  await sleep(300);
+  if (!(await page.$($('.nifai-doc')))) await clickText('h3.toggle', 'Documento');
+  const part = JSON.parse(await page.$eval($('.nifai-doc'), (e) => e.textContent ?? ''));
+  assert.equal(part.scope, 'processors');
+  assert.deepEqual(
+    part.processors.map((p: any) => p.type),
+    ['JoltTransformJSON', 'UpdateAttribute'],
+  );
+  assert.match(await page.$eval($('.nifai-sel-count'), (e) => e.textContent ?? ''), /2 processor su 5/);
+  await page.screenshot({ path: `${shots}/ai-7-selezione.png` });
+  await page.select($('.nifai select'), 'flow');
+
   // ------------------------------------------------ Life: aiuto dell'AI su Jolt
   await clickText('.step', 'Life');
   await clickText('.proc-list li', 'JoltTransformJSON');

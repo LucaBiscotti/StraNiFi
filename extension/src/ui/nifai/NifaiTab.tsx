@@ -3,15 +3,16 @@
 
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { UiAdapter } from '../../adapters/adapter.ts';
+import { NO_AI_SEL, pruneSel, selectedUids, selectionRows, type AiSel } from '../../model/ai-select.ts';
 import { buildPrompt, exportAi, importAi, PROMPT_KINDS, promptExpectsJson, type AiScope, type ImportResult, type PromptKind } from '../../model/ai-format.ts';
 import type { Plan } from '../../model/compile.ts';
 import { processorsInOrder, walkDraft, type GroupNode, type StructureDraft } from '../../model/structure.ts';
 import type { NiFiApi } from '../../nifi/api.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
-import { shortType } from '../../nifi/types.ts';
 import { SyncBar } from '../SyncBar.tsx';
 import { AiSend } from './AiSend.tsx';
+import { SelPicker } from './SelPicker.tsx';
 
 interface Props {
   draft: StructureDraft;
@@ -35,7 +36,7 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
   walkDraft(draft, (n) => n.kind === 'group' && groups.push(n));
   const procs = processorsInOrder(draft);
   const [scopeSel, setScopeSel] = useState<string>('flow');
-  const [picked, setPicked] = useState<string[]>([]);
+  const [sel0, setSel] = useState<AiSel>(NO_AI_SEL);
   const [anonymize, setAnonymize] = useState(false);
   const [kind, setKind] = useState<PromptKind>('edit');
   const [request, setRequest] = useState('');
@@ -46,6 +47,11 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
   const [loaded, setLoaded] = useState('');
   const [autoCheck, setAutoCheck] = useState(false);
 
+  // Selezione come il tratto di Autostrade: nel documento vanno i processor inclusi.
+  const rows = useMemo(() => selectionRows(draft), [draft]);
+  const sel = useMemo(() => pruneSel(draft, sel0), [draft, sel0]);
+  const included = useMemo(() => selectedUids(draft, sel), [draft, sel]);
+  const picked = rows.filter((r) => r.kind === 'processor' && included.has(r.uid)).map((r) => r.uid);
   const scope: AiScope =
     scopeSel === 'processors' ? { kind: 'processors', uids: picked } : scopeSel.startsWith('g:') ? { kind: 'group', uid: scopeSel.slice(2) } : { kind: 'flow' };
   const exp = useMemo(() => {
@@ -106,22 +112,11 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
                       {`Process group "${g.name}"`}
                     </option>
                   ))}
-                  <option value="processors">Solo alcuni processor</option>
+                  <option value="processors">Solo una parte (scegli i componenti)</option>
                 </select>
               </label>
               {scope.kind === 'processors' && (
-                <div class="nifai-pick">
-                  {procs.map((p) => (
-                    <label key={p.uid} class="check">
-                      <input
-                        type="checkbox"
-                        checked={picked.includes(p.uid)}
-                        onChange={() => setPicked((x) => (x.includes(p.uid) ? x.filter((u) => u !== p.uid) : [...x, p.uid]))}
-                      />
-                      {p.name} <span class="muted">{shortType(p.ref.type)}</span>
-                    </label>
-                  ))}
-                </div>
+                <SelPicker draft={draft} rows={rows} sel={sel} included={included} onChange={setSel} adapter={adapter} />
               )}
               <label class="check">
                 <input type="checkbox" checked={anonymize} onChange={() => setAnonymize(!anonymize)} />

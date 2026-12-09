@@ -140,7 +140,7 @@ try {
     leftovers.set(step, await italianLeft(page));
   }
 
-  // nifAI: documento aperto, "Only some processors", e una risposta con un errore (messaggi in inglese).
+  // nifAI: documento aperto, "Only a part", e una risposta con un errore (messaggi in inglese).
   await clickText('.step', 'nifAI');
   await page.waitForSelector($('.nifai'));
   await clickText('h3.toggle', 'Document');

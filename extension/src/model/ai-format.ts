@@ -9,6 +9,7 @@
 import { getLang, tr } from '../i18n/i18n.ts';
 import type { CatalogLike, PropDesc } from '../nifi/catalog.ts';
 import { MASK } from '../nifi/snapshot.ts';
+import { selectionRows } from './ai-select.ts';
 import { shortType, type Bundle, type TypeRef } from '../nifi/types.ts';
 import {
   DYNAMIC_REL_FROM_PROPERTY,
@@ -456,8 +457,8 @@ function instructions(anon: boolean, scope: AiScope['kind']): string[] {
   if (scope === 'processors')
     lines.push(
       getLang() === 'en'
-        ? 'Only name, properties and schedule of the listed processors can be changed; connections stay as they are.'
-        : 'Dei processor elencati si cambiano solo nome, properties e schedule; i collegamenti restano come sono.',
+        ? 'Only name, properties and schedule of the listed processors can be changed; connections and process group ("group") stay as they are.'
+        : 'Dei processor elencati si cambiano solo nome, properties e schedule; i collegamenti e il process group ("group") restano come sono.',
     );
   if (anon)
     lines.push(
@@ -518,11 +519,15 @@ export function exportAi(draft: StructureDraft, catalog: AiCatalog, opts: Export
     };
   } else {
     const want = new Set(scope.uids);
+    const where = new Map(selectionRows(draft).map((r) => [r.uid, r.groups]));
     const list: any[] = [];
     walkDraft(draft, (n) => {
       if (!want.has(n.uid) || n.kind !== 'processor') return;
       const o = encodeNode(n, ctx);
       delete o.branches;
+      // In quale process group sta (solo per orientarsi: da qui non si sposta).
+      const groups = where.get(n.uid);
+      if (groups?.length) o.group = groups.join(' / ');
       list.push(o);
     });
     doc.processors = list;
