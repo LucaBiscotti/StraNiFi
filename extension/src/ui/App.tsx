@@ -6,7 +6,7 @@ import type { NiFiApi } from '../nifi/api.ts';
 import { loadCatalog, type Catalog } from '../nifi/catalog.ts';
 import { bindDetails, collectRefs, withDetailsFor } from '../nifi/catalog-details.ts';
 import type { NiFiInfo } from '../nifi/detect.ts';
-import { loadDraft, saveDraft } from '../storage.ts';
+import { loadAiTexts, loadDraft, saveDraft } from '../storage.ts';
 import { closeTopSubWindow, hasSubWindow, setDialogCloser } from './dialog.ts';
 import { Header } from './Header.tsx';
 import { HighwayDialog } from './highway/HighwayDialog.tsx';
@@ -29,6 +29,8 @@ export interface AppProps {
 export function App(props: AppProps) {
   const [open, setOpen] = useState<DialogKind | null>(null);
   useEffect(() => props.bindOpen(setOpen), []);
+  // I testi per l'AI si caricano una volta, prima che una finestra li chieda (vedi storage.ts).
+  useEffect(() => void loadAiTexts(), []);
   useEffect(() => {
     if (!open) return;
     // Esc chiude solo la finestra di StraNiFi: NiFi non deve vederlo (altrimenti esce dal process group).

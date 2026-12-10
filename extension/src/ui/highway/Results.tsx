@@ -2,7 +2,9 @@
 
 import { useState } from 'preact/hooks';
 import { debugPack } from '../../model/ai-prompts.ts';
+import { withExpected } from '../../model/ai-texts.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
+import { aiTextsNow, setAiTexts } from '../../storage.ts';
 import { AiSend } from '../nifai/AiSend.tsx';
 import {
   attrDiff,
@@ -179,7 +181,12 @@ function AiDebug({ start, catalog, test, result, outcomes, flow }: {
   flow?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [expected, setExpected] = useState('');
+  // "Cosa ti aspettavi" resta salvato per processor: chiudere la finestra non lo cancella.
+  const [expected, setExpectedState] = useState(() => aiTextsNow().expected?.[start.id] ?? '');
+  const setExpected = (v: string) => {
+    setExpectedState(v);
+    setAiTexts(withExpected(aiTextsNow(), start.id, v));
+  };
   const [anonymize, setAnonymize] = useState(false);
   const [reply, setReply] = useState('');
   const make = () => {
@@ -244,7 +251,7 @@ export function Results({ result, test, onUseAsSample, onRemoveKept, start, cata
         </div>
       )}
       {result.error && <div class="error">{result.error}</div>}
-      {start && <AiDebug start={start} catalog={catalog} test={test} result={result} outcomes={outcomes} flow={flow} />}
+      {start && <AiDebug key={start.id} start={start} catalog={catalog} test={test} result={result} outcomes={outcomes} flow={flow} />}
       {outcomes.length > 0 && (
         <ul class="outcomes">
           {outcomes.map((o, i) => (

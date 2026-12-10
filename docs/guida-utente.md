@@ -275,8 +275,9 @@ Le cose noiose ma necessarie, in cinque schede:
 ### 1.8 nifAI: farsi aiutare da un'AI
 
 nifAI prepara il flusso per un assistente AI qualsiasi (ChatGPT, Claude, Gemini, un modello locale…) e rimette la sua
-risposta nella bozza. Non serve nessun abbonamento in più: si usa l'AI che si ha già. Ci sono tre modi per far
-arrivare la richiesta all'AI (vedi [più sotto](#senza-copia-e-incolla)):
+risposta nella bozza. La richiesta e la risposta incollata restano scritte anche se chiudi la finestra (come la bozza);
+lo stesso vale per "Cosa ti aspettavi" in Autostrade, per ogni processor. Non serve nessun abbonamento in più: si usa
+l'AI che si ha già. Ci sono tre modi per far arrivare la richiesta all'AI (vedi [più sotto](#senza-copia-e-incolla)):
 
 - **copia e incolla**, con qualsiasi chat (anche quella approvata dalla tua azienda);
 - **Apri in Claude** / **Apri in ChatGPT** / **Apri in Gemini**, che aprono la chat con la richiesta già scritta, con il tuo account;
