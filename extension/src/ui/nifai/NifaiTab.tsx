@@ -6,6 +6,8 @@ import type { UiAdapter } from '../../adapters/adapter.ts';
 import { NO_AI_SEL, pruneSel, selectedUids, selectionRows, type AiSel } from '../../model/ai-select.ts';
 import { buildPrompt, exportAi, importAi, PROMPT_KINDS, promptExpectsJson, type AiScope, type ImportResult, type PromptKind } from '../../model/ai-format.ts';
 import type { Plan } from '../../model/compile.ts';
+import { withAnswer, withRequest } from '../../model/ai-texts.ts';
+import { aiTextsNow, setAiTexts } from '../../storage.ts';
 import { processorsInOrder, walkDraft, type GroupNode, type StructureDraft } from '../../model/structure.ts';
 import type { NiFiApi } from '../../nifi/api.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
@@ -40,9 +42,18 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
   const [sel0, setSel] = useState<AiSel>(NO_AI_SEL);
   const [anonymize, setAnonymize] = useState(false);
   const [kind, setKind] = useState<PromptKind>('edit');
-  const [request, setRequest] = useState('');
+  // Richiesta e risposta restano salvate: chiudere la finestra non le cancella.
+  const [request, setRequestState] = useState(() => aiTextsNow().request ?? '');
   const [show, setShow] = useState(false);
-  const [answer, setAnswer] = useState('');
+  const [answer, setAnswerState] = useState(() => aiTextsNow().answer ?? '');
+  const setRequest = (v: string) => {
+    setRequestState(v);
+    setAiTexts(withRequest(aiTextsNow(), v));
+  };
+  const setAnswer = (v: string) => {
+    setAnswerState(v);
+    setAiTexts(withAnswer(aiTextsNow(), v));
+  };
   const [checked, setChecked] = useState<ImportResult | null>(null);
   const [undo, setUndo] = useState<StructureDraft | null>(null);
   const [loaded, setLoaded] = useState('');
