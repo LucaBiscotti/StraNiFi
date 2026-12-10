@@ -57,6 +57,9 @@ export const css = `
 .zoom-ctl button:hover { background: #eef4f4; }
 .zoom-ctl .pct { min-width: 52px; font-size: 12px; }
 .canvas { flex: 1; overflow: auto; background: var(--bg); padding: 28px 32px 80px; position: relative; }
+.canvas { cursor: grab; }
+.canvas.panning { cursor: grabbing; user-select: none; }
+.canvas.panning * { cursor: grabbing !important; }
 .canvas-inner { position: relative; display: inline-flex; flex-direction: column; align-items: flex-start; min-width: 100%; }
 .side { width: 380px; flex: none; border-left: 1px solid var(--line); overflow: auto; padding: 16px; background: #fff; }
 .footer {
