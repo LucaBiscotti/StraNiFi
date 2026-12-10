@@ -100,6 +100,7 @@
     - [x] Jolt spec (e ogni valore JSON) come oggetto JSON vero; al ritorno, se è lo stesso JSON, resta il testo originale
     - [x] property e parametri sensibili esportati come `<sensitive>` (accettato anche `<sensibile>`) e mai sovrascritti al rientro
     - [x] export anche parziale: un process group (con il resto del flusso come contesto in sola lettura) o alcuni processor
+    - [x] scelta della parte come il tratto di Autostrade (FLOW): spunta/escludi, ▶ inizio, ■ fini, "Dalla selezione del canvas" (`model/ai-select.ts`)
     - [x] risparmio misurato (`npm run test:ai`): sui flussi di prova il formato copiato è dall'80 all'89% più piccolo del JSON di NiFi (49–59% sui flussi minuscoli, dove pesano le istruzioni); tabella in `docs/test.md`
   - [x] **Import del formato AI** → `StructureDraft` → "Applica modifiche" con anteprima delle differenze
     - [x] parsing tollerante: blocchi ```` ```json ```` con testo intorno, virgole finali, commenti `//`, `/* */`, `#`

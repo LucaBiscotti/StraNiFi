@@ -9,7 +9,23 @@ export const P7: [string, string][] = [
   ['La bozza è vuota: costruisci o importa un flusso in Structure.', 'The draft is empty: build or import a flow in Structure.'],
   ['Cosa mandare', 'What to send'],
   ['Tutto il flusso', 'The whole flow'],
-  ['Solo alcuni processor', 'Only some processors'],
+  ['Solo una parte (scegli i componenti)', 'Only a part (pick the components)'],
+  // selezione di nifAI, come il tratto di Autostrade
+  [
+    'Spunta i componenti da includere, ▶ per partire da un componente, ■ per fermarti dopo un componente.',
+    'Tick the components to include, ▶ to start from a component, ■ to stop after a component.',
+  ],
+  ['Toglie inizio, fini ed esclusioni', 'Clears start, ends and exclusions'],
+  ['Dalla selezione del canvas', 'From the canvas selection'],
+  [
+    'Solo i componenti selezionati sul canvas di NiFi (un gruppo con tutto il suo contenuto)',
+    'Only the components selected on the NiFi canvas (a group with all its content)',
+  ],
+  ['Sul canvas non è selezionato niente che sia nella bozza.', 'Nothing selected on the canvas is in the draft.'],
+  ['Nel documento: {0} processor su {1}', 'In the document: {0} of {1} processors'],
+  ['Escluso dal documento', 'Left out of the document'],
+  ['Il documento parte da qui', 'The document starts here'],
+  ['Il documento si ferma dopo questo', 'The document stops after this'],
   [
     'Anonimizza: host, indirizzi IP, email e valori dei parametri diventano segnaposto (HOST_1, VALUE_1…), rimessi al ritorno',
     'Anonymize: hosts, IP addresses, emails and parameter values become placeholders (HOST_1, VALUE_1…), put back on return',

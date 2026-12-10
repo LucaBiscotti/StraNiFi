@@ -297,8 +297,11 @@ code { background: #eef2f4; padding: 0 4px; border-radius: 2px; font-size: 12px;
 .nifai-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .nifai-col > h3 { margin-top: 0; }
 .nifai-col .row { flex-wrap: wrap; margin-bottom: 8px; }
-.nifai-pick { max-height: 160px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; margin-bottom: 10px; }
-.nifai-pick .check { margin: 2px 0; }
+.nifai-sel { margin-bottom: 10px; }
+.nifai-sel > p { margin: 0 0 6px; }
+.nifai-sel .row { align-items: center; }
+.nifai-sel-count { margin-left: auto; }
+.nifai-pick { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
 .nifai-request, .nifai-answer { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
 .nifai-answer { min-height: 220px; font-size: 12px; }
 .nifai-doc { max-height: 340px; overflow: auto; background: #f7f9fa; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; font-size: 11px; margin: 0; white-space: pre; }
