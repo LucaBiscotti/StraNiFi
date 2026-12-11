@@ -230,6 +230,20 @@ function generatorType(catalog: Catalog) {
   return def;
 }
 
+/** 403 di NiFi perché l'utente non può vedere un parameter context. */
+export function isParamCtxDenied(e: unknown): boolean {
+  return (e as { status?: number })?.status === 403 && /parameter context/i.test((e as Error)?.message ?? '');
+}
+
+const PARAM_CTX_HELP =
+  'Il tuo utente NiFi non ha il permesso di vedere il parameter context usato da questi processor, e senza quel permesso NiFi non lascia copiarli in un gruppo di test. ' +
+  'Serve la policy "view the parameter context" (in NiFi: menu ☰ → Parameter Contexts → la matita del context → Access Policies), oppure prova processor che non usano parametri #{…}.';
+
+function ctxName(ctx: any): string {
+  const name = ctx?.component?.name;
+  return name ? ` ("${name}")` : '';
+}
+
 export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, progress: Progress, cancel: Cancel): Promise<RunResult> {
   const t0 = Date.now();
   const notes: string[] = [];
@@ -239,11 +253,27 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
     // 1. gruppo temporaneo con lo stesso parameter context
     progress('Creo il gruppo di test…');
     const parent = await api.get(`/process-groups/${plan.groupId}`);
-    const ctxId = parent.component?.parameterContext?.id;
-    const pg = await api.post(`/process-groups/${plan.groupId}/process-groups`, {
-      revision: api.revision(),
-      component: { name: TEMP_PREFIX + plan.label, position: plan.origin, ...(ctxId ? { parameterContext: { id: ctxId } } : {}) },
-    });
+    const ctx = parent.component?.parameterContext;
+    const create = (withCtx: boolean) =>
+      api.post(`/process-groups/${plan.groupId}/process-groups`, {
+        revision: api.revision(),
+        component: { name: TEMP_PREFIX + plan.label, position: plan.origin, ...(withCtx ? { parameterContext: { id: ctx.id } } : {}) },
+      });
+    // Collegare un parameter context richiede di poterlo vedere: senza quel permesso NiFi rifiuta con 403.
+    // Allora il gruppo di test nasce senza: va bene per i processor che non usano parametri #{…}.
+    let ctxSkipped = !!ctx?.id && ctx.permissions?.canRead === false;
+    let pg: any;
+    try {
+      pg = await create(!!ctx?.id && !ctxSkipped);
+    } catch (e) {
+      if (!ctx?.id || ctxSkipped || !isParamCtxDenied(e)) throw e;
+      ctxSkipped = true;
+      pg = await create(false);
+    }
+    if (ctxSkipped)
+      notes.push(
+        `Il gruppo di test è senza parameter context: non hai il permesso di vedere quello del gruppo${ctxName(ctx)}. I processor che usano parametri #{…} non saranno validi.`,
+      );
     tempId = pg.id as string;
     const temp = tempId;
     const ep = (id: string, type: string, groupId = temp) => ({ id, groupId, type });
@@ -270,7 +300,11 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
           ),
         },
       });
-      const inst = await api.post(`/process-groups/${temp}/snippet-instance`, { snippetId: sn.snippet.id, originX: i * 2400, originY: 0 });
+      const inst = await api
+        .post(`/process-groups/${temp}/snippet-instance`, { snippetId: sn.snippet.id, originX: i * 2400, originY: 0 })
+        .catch((e) => {
+          throw isParamCtxDenied(e) ? new Error(`${PARAM_CTX_HELP}\n(${(e as Error).message})`) : e;
+        });
       for (const [k, v] of mapCopies(mine, inst.flow)) copy.set(k, v);
       copyY = Math.max(copyY, ...[...(inst.flow.processors ?? []), ...(inst.flow.processGroups ?? []), ...(inst.flow.funnels ?? [])].map((e: any) => e.component.position.y));
     }
@@ -427,7 +461,11 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
         .map((p: any) => `${p.component.name}: ${(p.component.validationErrors ?? []).join('; ')}`);
       break;
     }
-    if (invalid.length) throw new Error(`Alcuni componenti non sono validi, il test non può partire:\n${invalid.join('\n')}`);
+    if (invalid.length)
+      throw new Error(
+        `Alcuni componenti non sono validi, il test non può partire:\n${invalid.join('\n')}` +
+          (ctxSkipped && invalid.some((m) => /parameter/i.test(m)) ? `\n\n${PARAM_CTX_HELP}` : ''),
+      );
 
     // 7. avvio: tutto tranne i generatori e un inizio "sorgente", che vanno con Run Once
     progress('Avvio i componenti…');
