@@ -19,6 +19,9 @@ export interface QueueRow {
   id: string;
   from: string;
   to: string;
+  /** Id NiFi dei componenti agli estremi (per ordinare il flusso). */
+  fromId: string;
+  toId: string;
   rels: string[];
   queued: number;
   path: string;
@@ -40,6 +43,8 @@ export function stateRows(snap: Snapshot, only?: Set<string>): { procs: ProcRow[
         id: c.id,
         from: c.source.name || c.source.type,
         to: c.destination.name || c.destination.type,
+        fromId: c.source.id,
+        toId: c.destination.id,
         rels: c.rels,
         queued: c.queued,
         path: where,

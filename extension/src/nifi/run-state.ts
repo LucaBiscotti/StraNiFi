@@ -57,6 +57,25 @@ export function runStatesFromStatus(json: any): Map<string, ShownState> {
   return out;
 }
 
+/** Flowfile in coda per ogni connection (id → numero) dalla risposta di /flow/process-groups/{id}/status?recursive=true. */
+export function queuedFromStatus(json: any): Map<string, number> {
+  const out = new Map<string, number>();
+  const walk = (g: any) => {
+    if (!g) return;
+    for (const c of g.connectionStatusSnapshots ?? []) {
+      const x = c.connectionStatusSnapshot;
+      if (x?.id) out.set(x.id, x.flowFilesQueued ?? 0);
+    }
+    for (const child of g.processGroupStatusSnapshots ?? []) walk(child.processGroupStatusSnapshot);
+  };
+  walk(json?.processGroupStatus?.aggregateSnapshot);
+  return out;
+}
+
+export async function fetchQueued(api: NiFiApi, groupId: string): Promise<Map<string, number>> {
+  return queuedFromStatus(await api.get(`/flow/process-groups/${groupId}/status?recursive=true`));
+}
+
 /** Una sola richiesta per tutto il gruppo, sottogruppi compresi. */
 export async function fetchRunStates(api: NiFiApi, groupId: string): Promise<Map<string, ShownState>> {
   return runStatesFromStatus(await api.get(`/flow/process-groups/${groupId}/status?recursive=true`));
