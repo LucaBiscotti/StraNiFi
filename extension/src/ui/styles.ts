@@ -670,4 +670,17 @@ label.check.state-all { margin: 8px 0 0; font-size: 12px; }
 .ai-chat-link { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .ai-chat-link input[type=text] { flex: 1; min-width: 0; width: auto; font-size: 12px; font-family: Consolas, "Roboto Mono", monospace; }
 .ai-chat-link .muted { white-space: nowrap; }
+
+/* ---- colli di bottiglia */
+.bottle-bar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.bottle-item { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--slate); border-radius: 3px; padding: 8px 10px; margin-bottom: 8px; }
+.bottle-item.high { border-left-color: var(--danger); }
+.bottle-item.medium { border-left-color: var(--warn); }
+.bottle-head { display: flex; gap: 8px; align-items: center; }
+.bottle-rank { background: var(--teal); color: #fff; border-radius: 50%; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+.bottle-sev { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--bg); }
+.bottle-sev.high { background: #fdecea; color: var(--danger); }
+.bottle-sev.medium { background: var(--warn-bg); color: var(--warn); }
+.bottle-reasons, .bottle-tips { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+.bottle-tips { color: var(--ok); }
 `;

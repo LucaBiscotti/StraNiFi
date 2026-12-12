@@ -11,6 +11,7 @@ import type { NiFiInfo } from '../../nifi/detect.ts';
 import { allSnapshots, fetchBoring, fetchSnapshot, type BoringSnapshot, type SnapConnection } from '../../nifi/snapshot.ts';
 import { SyncBar } from '../SyncBar.tsx';
 import { LogButton } from '../LogButton.tsx';
+import { BottleneckPanel } from './BottleneckPanel.tsx';
 import { AvroPanel } from './AvroPanel.tsx';
 import { ControllerPanel } from './ControllerPanel.tsx';
 import { ParamsPanel } from './ParamsPanel.tsx';
@@ -29,7 +30,7 @@ interface Props {
   onNext?: () => void;
 }
 
-type Tab = 'services' | 'params' | 'avro' | 'queues' | 'controller';
+type Tab = 'services' | 'params' | 'avro' | 'queues' | 'controller' | 'bottleneck';
 
 interface Remote {
   /** Gruppo letto: quello del flusso, o quello aperto se la bozza non è ancora su NiFi. */
@@ -88,6 +89,9 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
           <button class={tab === 'queues' ? 'on' : ''} onClick={() => setTab('queues')}>
             Code {customQueues ? <span class="count">{customQueues}</span> : null}
           </button>
+          <button class={tab === 'bottleneck' ? 'on' : ''} onClick={() => setTab('bottleneck')} title="Quali processor o code rallentano il flusso">
+            Colli di bottiglia
+          </button>
           <button class={tab === 'controller' ? 'on' : ''} onClick={() => setTab('controller')} title="Servizi a livello di controller (reporting task, registry)">
             Livello controller
           </button>
@@ -121,6 +125,8 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
             />
           ) : tab === 'controller' ? (
             <ControllerPanel api={api} catalog={catalog} />
+          ) : tab === 'bottleneck' ? (
+            <BottleneckPanel api={api} adapter={adapter} groupId={remote.groupId} />
           ) : tab === 'avro' ? (
             <AvroPanel draft={draft} update={update} catalog={catalog} />
           ) : (
