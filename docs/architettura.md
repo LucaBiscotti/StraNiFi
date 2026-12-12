@@ -303,7 +303,7 @@ Nell'interfaccia italiana si chiama **Autostrade** (in inglese **Highway**); nel
 - `runHighway` (`highway-run.ts`):
   1. copia i componenti del percorso con `POST /snippets` + `snippet-instance` in un process group temporaneo
      `StraNiFi Highway · …`, figlio di quello aperto (vede gli stessi controller service; gli viene assegnato lo
-     stesso parameter context). La copia porta con sé property sensibili e connessioni interne;
+     stesso parameter context, o nessuno se l'utente non può vederlo: NiFi rifiuterebbe con 403). La copia porta con sé property sensibili e connessioni interne;
   2. ritrova le copie confrontandole con gli originali (tipo, nome, posizione relativa); mette i processor copiati in
      TIMER_DRIVEN a 0 s e toglie l'auto-terminate dalle uscite, perché vengano catturate;
   3. un funnel di cattura per ogni uscita; un `GenerateFlowFile` per ogni campione (contenuto con

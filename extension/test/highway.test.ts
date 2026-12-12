@@ -25,7 +25,7 @@ import {
   type HwGraph,
   type RunResult,
 } from '../src/model/highway.ts';
-import { planRun } from '../src/model/highway-run.ts';
+import { isParamCtxDenied, planRun } from '../src/model/highway-run.ts';
 import type { CatalogLike, PropDesc } from '../src/nifi/catalog.ts';
 import { DEFAULT_QUEUE, type SnapComponent, type SnapConnection, type Snapshot } from '../src/nifi/snapshot.ts';
 
@@ -358,3 +358,21 @@ test('suite e processor recenti', () => {
   assert.equal(passed(exp, res(1)), false);
   assert.equal(passed(exp, res(2, 'boom')), false);
 });
+
+test('Highway: riconosce il 403 di un parameter context che l\'utente non può vedere', () => {
+  const denied = nifiError(
+    403,
+    'Node nifi-1:8443 is unable to fulfill this request due to: Unable to view Parameter Context with ID 9ac17fe6. Contact the system administrator.',
+    'POST',
+    '/process-groups/x/process-groups',
+  );
+  assert.equal(isParamCtxDenied(denied), true, 'il 403 sul parameter context va riconosciuto');
+  assert.equal(isParamCtxDenied(nifiError(403, 'Unable to modify Processor', 'PUT', '/processors/x')), false, 'un altro 403 no');
+  assert.equal(isParamCtxDenied(nifiError(409, 'Parameter Context is in use', 'PUT', '/x')), false, 'un 409 no');
+  assert.equal(isParamCtxDenied(new Error('Parameter Context')), false, 'un errore senza status no');
+});
+
+// Come NiFiError di nifi/api.ts (che Node non importa: usa le parameter property di TypeScript).
+function nifiError(status: number, body: string, method: string, path: string) {
+  return Object.assign(new Error(`${method} ${path} -> ${status}: ${body.slice(0, 300)}`), { status, body, method, path });
+}

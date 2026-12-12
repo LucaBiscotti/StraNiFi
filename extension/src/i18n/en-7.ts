@@ -317,4 +317,7 @@ export const P7: [string, string][] = [
   ["Alta", "High"],
   ["Media", "Medium"],
   ["Bassa", "Low"],
+  ['Il gruppo di test è senza parameter context: non hai il permesso di vedere quello del gruppo ("{0}"). I processor che usano parametri #{…} non saranno validi.', 'The test group has no parameter context: you are not allowed to view the one of the group ("{0}"). Processors that use #{…} parameters will not be valid.'],
+  ['Il gruppo di test è senza parameter context: non hai il permesso di vedere quello del gruppo. I processor che usano parametri #{…} non saranno validi.', 'The test group has no parameter context: you are not allowed to view the one of the group. Processors that use #{…} parameters will not be valid.'],
+  ['Il tuo utente NiFi non ha il permesso di vedere il parameter context usato da questi processor, e senza quel permesso NiFi non lascia copiarli in un gruppo di test. Serve la policy "view the parameter context" (in NiFi: menu ☰ → Parameter Contexts → la matita del context → Access Policies), oppure prova processor che non usano parametri #{…}. ({0})', 'Your NiFi user is not allowed to view the parameter context used by these processors, and without that permission NiFi does not let them be copied into a test group. You need the "view the parameter context" policy (in NiFi: ☰ menu → Parameter Contexts → the context\'s pencil → Access Policies), or test processors that do not use #{…} parameters. ({0})'],
 ];
