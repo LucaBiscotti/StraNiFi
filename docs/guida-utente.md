@@ -225,12 +225,23 @@ con tre schede:
   nei giorni feriali", "lunedì e mercoledì alle 9") e premere **Usa**, oppure scegliere tra **Continuo**, **Ogni…**,
   **A orari fissi** e **CRON**. StraNiFi lo traduce nella strategia e nel periodo di NiFi.
 
-**Funzioni dell'Expression Language.** Per i processor che accettano l'Expression Language, sotto le property c'è un
-riquadro richiudibile con tutte le funzioni di NiFi, divise per categoria (condizioni, testo, ricerca, numeri, date,
+**Expression Language: prova e funzioni.** Per i processor che accettano l'Expression Language, sotto le property c'è
+un riquadro richiudibile con tutte le funzioni di NiFi, divise per categoria (condizioni, testo, ricerca, numeri, date,
 codifica, senza soggetto, più attributi) e con una casella di ricerca, nella lingua dell'interfaccia (es. "maiuscolo",
 "data", "json"). Ogni voce ha una descrizione breve e un esempio: clicca nel campo in cui stai scrivendo, poi
 **Inserisci**, e l'esempio entra dove c'era il cursore (o al posto del testo selezionato); **Copia** lo mette negli
 appunti.
+
+In cima al riquadro c'è **Prova un'espressione**: scrivi l'espressione (o **Prendi dal campo** per copiarla dall'ultimo
+campo in cui hai cliccato) e gli attributi di esempio (`nome=valore`, uno per riga, oppure un JSON). Il risultato si
+vede subito, mentre scrivi, con il tipo (testo, vero/falso, numero intero o decimale, data): lo calcola StraNiFi nel
+browser, con le regole di NiFi (divisione intera tra numeri interi, `$${` letterale, date nel formato di Java con fuso
+orario, `allAttributes`/`anyAttribute` e simili). Gli errori di sintassi dicono la posizione. Le funzioni che qui non
+si possono calcolare (`hash`, `hostname`, `ip`, `getStateValue`, `UUID3/5`, `jsonPathSet` e simili) vengono elencate:
+in quel caso, o per esserne sicuri, **Verifica con NiFi** fa calcolare l'espressione a NiFi con gli stessi attributi
+(tramite l'interfaccia Advanced di JoltTransformJSON, come per il Jolt: nessun flowfile, niente viene modificato).
+`now()`, `UUID()` e `random()` cambiano a ogni valutazione: il confronto con NiFi in quel caso non conta. **Metti nel
+campo** inserisce l'espressione dove c'era il cursore. Espressione e attributi restano nel browser per la prossima volta.
 
 Gli esempi incollati negli editor (JSON, testo) restano solo in StraNiFi, salvati con la bozza: non vengono mandati a
 NiFi. Meglio non incollarci dati reali riservati.
@@ -259,7 +270,8 @@ non compaiono. Il sorgente resta scelto mentre si passa ad altri processor.
 
 ### 1.7 Boring stuff
 
-Le cose noiose ma necessarie, in cinque schede:
+Le cose noiose ma necessarie, in sei schede, più quattro strumenti che lavorano direttamente su NiFi (dopo la linea
+verticale):
 
 - **Controller service**: i servizi che servono ai processor della bozza (reader, writer, pool di connessioni, …).
   **Collega in automatico** sceglie l'implementazione preferita, riusa quelli che esistono già nel process group (e
@@ -287,6 +299,40 @@ Le cose noiose ma necessarie, in cinque schede:
 - **Livello controller**: i controller service di NiFi che non stanno in un process group (li usano reporting task,
   registry client e regole di analisi). Qui le modifiche vanno **subito** su NiFi, senza bozza né anteprima: crea,
   configura (**Salva su NiFi**), **Attiva** / **Disattiva**, elimina. Servono i permessi di NiFi sul controller.
+- **Cerca flowfile**: incolli l'UUID di un flowfile, un filename o il valore di un attributo e StraNiFi fa la ricerca
+  di provenance al posto tuo (Automatico: un UUID si cerca come UUID, il resto come filename; la tendina offre gli
+  altri campi indicizzati). NiFi cerca solo nei campi indicizzati: gli attributi personalizzati vanno aggiunti a
+  `nifi.provenance.repository.indexed.attributes`. Se la ricerca trova più flowfile (copie, nuovi UUID dopo un
+  CLONE o un FORK) si sceglie quale seguire. La **linea di vita** mostra gli eventi in ordine con il componente, la
+  relationship, il tempo passato dall'evento prima (dove ha aspettato) e gli attributi cambiati (prima → dopo).
+  **Apri sul canvas** porta al componente; **Contenuto prima** / **Contenuto dopo** aprono il contenuto nel
+  visualizzatore; **Confronta prima / dopo** mostra le righe cambiate dall'evento (testo fino a 5 MB). Dopo un FORK
+  o un CLONE gli UUID dei nuovi flowfile sono pulsanti: un clic e si segue quello (**← Indietro** torna al primo).
+- **Controllo**: analisi del process group del flusso (o di quello aperto) e dei sottogruppi, senza toccare niente.
+  Segnala, divisi per tipo e gravità: property che sembrano segreti (password, token, chiavi…) ma non sono sensibili
+  e hanno il valore in chiaro, parametri dello stesso tipo non sensibili, processor con il nome di default (il tipo),
+  controller service che nessuno usa, parametri del contesto che nessuna property usa, process group vuoti,
+  processor e funnel scollegati, relationship né collegate né terminate, code senza back pressure e relationship di
+  errore terminate in silenzio (alcuni dei controlli che "Trova problemi" di nifAI chiede all'AI). I pulsanti in alto
+  mostrano o nascondono errori, avvisi e suggerimenti; **Apri sul canvas** porta al componente.
+- **Cerca e sostituisci**: cerca un testo (o una regex, con o senza maiuscole/minuscole, anche solo il valore intero)
+  nelle property di tutti i processor del gruppo e dei sottogruppi e dei loro controller service. Ogni risultato
+  mostra componente, property e valore con le parti trovate evidenziate e, sotto, il nuovo valore. Si tolgono le
+  spunte a quello che non va cambiato; **Sostituisci** chiede conferma e scrive su NiFi. Le property sensibili non
+  si leggono né si toccano (il numero è nel riepilogo); i processor in esecuzione e i servizi attivi sono segnalati e
+  restano fuori, perché NiFi non permette di modificarli: fermali e cerca di nuovo. Se una property è cambiata su
+  NiFi dopo la ricerca non viene sovrascritta. Con la regex, `$1`, `$2`… nel testo nuovo sono i gruppi.
+- **Confronta**: due process group, o due parameter context. Per i **process group** ognuno dei due lati può essere
+  il gruppo aperto, quello selezionato sul canvas, uno **salvato** prima (**Salva A per dopo**: resta nel browser e
+  si vede anche aprendo un altro NiFi, per esempio DEV e poi PROD) o un JSON (il "Download flow definition" di NiFi,
+  oppure **Copia A come JSON** fatto su un altro PC). I componenti si riconoscono per nome e posizione nei gruppi
+  (gli id cambiano tra le istanze): il risultato elenca quelli solo in A, solo in B e quelli diversi con le property,
+  la pianificazione, le relationship terminate e le impostazioni delle code che cambiano; si possono ignorare
+  pianificazione e code. Le property sensibili non si confrontano. Se tutti e due i lati hanno un parameter context,
+  compaiono anche i parametri diversi. Per i **parameter context** si scelgono due contesti di questo NiFi: parametri
+  solo in uno, diversi, uguali (nascosti a richiesta) e sensibili; si spuntano e **Copia in B (da A)** o **Copia in A
+  (da B)** li scrive, dopo una conferma (NiFi ferma e riavvia i componenti che li usano). I sensibili non si
+  copiano: il valore non si vede e va inserito a mano.
 
 ### 1.8 nifAI: farsi aiutare da un'AI
 

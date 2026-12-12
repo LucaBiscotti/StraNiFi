@@ -102,6 +102,7 @@ extension/
 │  │  ├─ queues.ts            elenco, contenuto e svuotamento delle code
 │  │  ├─ content-ref.ts       pagina "View content": ref del contenuto, attributi e dettagli
 │  │  ├─ run-state.ts         stato dei processor: lettura per un gruppo intero, avvio/arresto/abilitazione
+│  │  ├─ provenance.ts        query di provenance (asincrona), eventi e contenuto prima/dopo
 │  │  └─ types.ts
 │  ├─ model/                  logica pura, testabile senza browser né NiFi (tranne sync, relayout, highway-run)
 │  └─ ui/                     componenti Preact (structure/, life/, boring/, nifai/, highway/, viewer/)
@@ -109,8 +110,9 @@ extension/
 ```
 
 La regola che tiene in piedi i test: **`model/` non importa niente da `ui/`**, e quasi tutti i suoi moduli non
-chiamano NiFi. I tre che lo fanno (`sync.ts`, `relayout.ts`, `highway-run.ts`) ricevono il client `NiFiApi` come
-parametro, così i test d'integrazione gli passano un client Node con le credenziali di `.env`.
+chiamano NiFi. Quelli che lo fanno (`sync.ts`, `relayout.ts`, `highway-run.ts`, `align.ts`, `replace.ts`, `compare.ts`
+per la copia dei parametri) ricevono il client `NiFiApi` come parametro, così i test d'integrazione gli passano un
+client Node con le credenziali di `.env`.
 
 ### Catalogo dei componenti (`nifi/catalog.ts`, `nifi/catalog-details.ts`)
 
@@ -151,6 +153,11 @@ bug NIFI-14006.
 | `rename.ts` | "Rinomina in blocco" di Structure: prefisso, suffisso o regex, anteprima e duplicati. |
 | `copy-props.ts` | "Copia configurazione" di Life: property da un processor a quelli dello stesso tipo (non le sensibili). |
 | `long-props.ts` | Property troppo lunghe per il prompt di nifAI (soglia `LONG_PROPERTY_CHARS`). |
+| `el-eval.ts` | Tester dell'Expression Language di Life: parser e valutatore locale (tipi di NiFi: testo, vero/falso, intero, decimale, data; date con `SimpleDateFormat` e fuso orario), funzioni non supportate segnalate, spec Jolt per la "Verifica con NiFi" (l'interfaccia Advanced di JoltTransformJSON valuta l'EL della spec con gli attributi passati; `runOnNiFi` di `jolt.ts`). |
+| `provenance.ts` | "Cerca flowfile" di Boring stuff: query di provenance, eventi, flowfile trovati, linea di vita con gli attributi cambiati, indirizzi del contenuto e del visualizzatore, differenze riga per riga. Le chiamate (query asincrona: POST, attesa, DELETE) sono in `nifi/provenance.ts`. |
+| `lint.ts` | "Controllo" di Boring stuff: analisi statica di una fotografia (`Snapshot`, servizi del sottoalbero da `fetchSubtreeServices`, parameter context). Usa le property sensibili e i nomi visualizzati che `parseFlow` / `parseService` leggono dai descrittori. |
+| `replace.ts` | "Cerca e sostituisci" di Boring stuff: ricerca e anteprima pure; `applyReplace` scrive su NiFi una richiesta per componente, salta sensibili, processor in esecuzione, servizi attivi e valori cambiati dopo la ricerca. |
+| `compare.ts` | "Confronta" di Boring stuff: due lati come `FlowTree` (da una fotografia, da un "Download flow definition" o da un confronto salvato, `stranifi-compare/1`), componenti accoppiati per tipo, percorso e nome; parametri di due contesti e copia con `updateParameterContext` di `sync.ts`. I lati salvati stanno in `chrome.storage.local` con una chiave unica per tutte le istanze (`stranifi:compare`). |
 | `apply.ts` | Primo punto libero sul canvas per un flusso nuovo. |
 | `life.ts`, `el.ts`, `schedule.ts`, `jolt.ts` | Aiuti di Life: property da mostrare (con le facoltative "principali", es. Custom Text di GenerateFlowFile), JsonPath, condizioni senza Expression Language, scheduling in linguaggio semplice, link al Jolt playground. |
 | `el-functions.ts` | Catalogo delle funzioni dell'Expression Language di NiFi (categoria, esempio da inserire, descrizione in italiano e in inglese) e ricerca, per il riquadro `ui/life/ElHelp.tsx`. |

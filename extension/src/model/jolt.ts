@@ -62,7 +62,7 @@ interface PostAt {
 }
 
 /** Prova la spec con il Jolt di NiFi (stessa sessione dell'utente): restituisce l'output o un errore leggibile. */
-export async function runOnNiFi(api: PostAt, version: string, dsl: string, spec: string, input: string): Promise<unknown> {
+export async function runOnNiFi(api: PostAt, version: string, dsl: string, spec: string, input: string, attributes: Record<string, string> = {}): Promise<unknown> {
   try {
     const text = await api.postAt(nifiJoltPath(version), {
       transform: dsl,
@@ -70,7 +70,8 @@ export async function runOnNiFi(api: PostAt, version: string, dsl: string, spec:
       input,
       customClass: null,
       modules: null,
-      expressionLanguageAttributes: {},
+      // Attributi con cui NiFi valuta l'Expression Language della spec (usati dal tester dell'EL).
+      expressionLanguageAttributes: attributes,
     });
     try {
       return JSON.parse(text);

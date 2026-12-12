@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getLang, onLang, type Lang } from '../../i18n/i18n.ts';
 import { EL_CATEGORIES, searchEl, type ElFn } from '../../model/el-functions.ts';
+import type { NiFiApi } from '../../nifi/api.ts';
+import { ElTester } from './ElTester.tsx';
 
 export type TextField = HTMLInputElement | HTMLTextAreaElement;
 
@@ -16,7 +18,7 @@ export function textFieldOf(e: Event): TextField | undefined {
   return undefined;
 }
 
-export function ElHelp({ field }: { field: () => TextField | undefined }) {
+export function ElHelp({ field, api, version }: { field: () => TextField | undefined; api?: NiFiApi; version?: string }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [shut, setShut] = useState<Set<string>>(() => new Set(EL_CATEGORIES.slice(1).map((c) => c.id)));
@@ -58,10 +60,11 @@ export function ElHelp({ field }: { field: () => TextField | undefined }) {
   return (
     <div class="el-help" data-el-ignore>
       <h3 class="toggle" onClick={() => setOpen(!open)}>
-        {open ? '▾' : '▸'} Funzioni dell'Expression Language
+        {open ? '▾' : '▸'} Expression Language: prova e funzioni
       </h3>
       {open && (
         <>
+          <ElTester field={field} api={api} version={version} />
           <div class="muted" style={{ marginBottom: '6px' }}>
             Clicca in un campo, poi su una funzione: viene inserita dove c'è il cursore.
           </div>

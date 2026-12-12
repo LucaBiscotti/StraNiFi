@@ -19,6 +19,19 @@ export interface SnapProcessor {
   state: string;
   position: Position;
   validationErrors: string[];
+  /** Dai descrittori del componente, se NiFi li ha mandati: property sensibili e nomi visualizzati. */
+  sensitive?: string[];
+  displayNames?: Record<string, string>;
+}
+
+/** Property sensibili e nomi visualizzati da `config.descriptors` (o `descriptors` dei servizi). */
+function descriptorInfo(descriptors: any): { sensitive?: string[]; displayNames?: Record<string, string> } {
+  if (!descriptors || typeof descriptors !== 'object') return {};
+  const list = Object.values(descriptors) as any[];
+  return {
+    sensitive: list.filter((d) => d?.sensitive).map((d) => d.name),
+    displayNames: Object.fromEntries(list.filter((d) => d?.name && d.displayName && d.displayName !== d.name).map((d) => [d.name, d.displayName])),
+  };
 }
 
 export interface SnapOther {
@@ -88,6 +101,7 @@ export function parseFlow(groupId: string, name: string, flow: any): Snapshot {
       state: c.state ?? 'STOPPED',
       position: c.position ?? e.position,
       validationErrors: c.validationErrors ?? [],
+      ...descriptorInfo(c.config?.descriptors),
     });
   }
   for (const e of flow.funnels ?? []) components.push({ id: e.id, kind: 'funnel', name: 'Funnel', position: e.component?.position ?? e.position });
@@ -158,6 +172,8 @@ export interface SnapService {
   /** Interfacce che implementa (per capire a quali property si può collegare). */
   apis: string[];
   referencing: { id: string; name: string; state: string; kind: string }[];
+  sensitive?: string[];
+  displayNames?: Record<string, string>;
 }
 
 export interface SnapParam {
@@ -193,6 +209,7 @@ export function parseService(e: any): SnapService {
       state: r.component?.state ?? '',
       kind: r.component?.referenceType ?? '',
     })),
+    ...descriptorInfo(c.descriptors),
   };
 }
 
@@ -240,6 +257,12 @@ export async function fetchVariables(api: NiFiApi, groupId: string): Promise<Sna
   } catch {
     return undefined;
   }
+}
+
+/** Servizi definiti nel gruppo e nei suoi sottogruppi (non quelli dei gruppi superiori). */
+export async function fetchSubtreeServices(api: NiFiApi, groupId: string): Promise<SnapService[]> {
+  const list = await api.get(`/flow/process-groups/${groupId}/controller-services?includeAncestorGroups=false&includeDescendantGroups=true`);
+  return (list.controllerServices ?? []).filter((e: any) => e.component).map(parseService);
 }
 
 export async function fetchBoring(api: NiFiApi, groupId: string): Promise<BoringSnapshot> {
