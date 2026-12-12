@@ -147,6 +147,10 @@ bug NIFI-14006.
 | `import-handlers.ts` | Riconosce i gestori (anche a tappe) in un flusso vero. |
 | `sync.ts` | Piano + stato attuale di NiFi → elenco di operazioni (anteprima) → esecuzione. |
 | `relayout.ts` | "⟲ Riallinea": solo posizioni e pieghe dei componenti già su NiFi. |
+| `align.ts` | Allinea e distribuisce la selezione del canvas di NiFi (`alignBoxes` puro, `alignCanvas` scrive solo le posizioni). |
+| `rename.ts` | "Rinomina in blocco" di Structure: prefisso, suffisso o regex, anteprima e duplicati. |
+| `copy-props.ts` | "Copia configurazione" di Life: property da un processor a quelli dello stesso tipo (non le sensibili). |
+| `long-props.ts` | Property troppo lunghe per il prompt di nifAI (soglia `LONG_PROPERTY_CHARS`). |
 | `apply.ts` | Primo punto libero sul canvas per un flusso nuovo. |
 | `life.ts`, `el.ts`, `schedule.ts`, `jolt.ts` | Aiuti di Life: property da mostrare (con le facoltative "principali", es. Custom Text di GenerateFlowFile), JsonPath, condizioni senza Expression Language, scheduling in linguaggio semplice, link al Jolt playground. |
 | `el-functions.ts` | Catalogo delle funzioni dell'Expression Language di NiFi (categoria, esempio da inserire, descrizione in italiano e in inglese) e ricerca, per il riquadro `ui/life/ElHelp.tsx`. |
