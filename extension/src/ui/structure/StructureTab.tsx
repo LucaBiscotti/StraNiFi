@@ -29,6 +29,8 @@ import { fetchBoring, fetchSnapshot } from '../../nifi/snapshot.ts';
 import { SyncBar } from '../SyncBar.tsx';
 import { LogButton } from '../LogButton.tsx';
 import { StatePanel } from './StatePanel.tsx';
+import { RenamePanel } from './RenamePanel.tsx';
+import { alignCanvas, ALIGN_LABEL, ALIGN_SHORT, type AlignMode } from '../../model/align.ts';
 import { fetchRunStates, type ShownState } from '../../nifi/run-state.ts';
 import { saveSettings, useSettings } from '../../settings.ts';
 import { TypePicker, type PickResult } from '../TypePicker.tsx';
@@ -99,6 +101,7 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
     for (const u of now) if (!before.has(u)) showGroup(u, true);
   }, [draft]);
   const [statePanel, setStatePanel] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
 
   // Stato su NiFi dei processor, per il simbolo sui box (opzione nelle impostazioni). Si rilegge ogni 15 s.
   const settings = useSettings();
@@ -309,6 +312,20 @@ Cambiano solo le posizioni.`)) return;
       await adapter.refreshCanvas();
     });
 
+  // Allinea o distribuisce la selezione del canvas di NiFi: cambiano solo le posizioni.
+  const align = (mode: AlignMode) =>
+    run('Allineo…', async () => {
+      const sel = await adapter.selection();
+      const need = mode.startsWith('distribute') ? 3 : 2;
+      const movable = sel.filter((s) => s.kind === 'processor' || s.kind === 'funnel' || s.kind === 'process-group' || s.kind === 'input-port' || s.kind === 'output-port');
+      if (movable.length < need) {
+        alert(`${ALIGN_LABEL[mode]}: seleziona sul canvas di NiFi almeno ${need} componenti (processor, funnel, gruppi o porte). Ora ne sono selezionati ${movable.length}.`);
+        return;
+      }
+      const n = await alignCanvas(api, movable, mode);
+      if (n) await adapter.refreshCanvas();
+    });
+
   const unlink = () =>
     update((d) => {
       d.name = d.target?.name || d.name;
@@ -444,6 +461,18 @@ Cambiano solo le posizioni.`)) return;
         >
           ⟲ Riallinea
         </button>
+        {draft.target && (
+          <span class="align-tools">
+            {(['left', 'centerX', 'top', 'distributeX', 'distributeY'] as AlignMode[]).map((m) => (
+              <button key={m} class="btn small" disabled={!!busy} onClick={() => align(m)} title={`${ALIGN_LABEL[m]} · selezione del canvas di NiFi (solo posizioni)`}>
+                {ALIGN_SHORT[m]}
+              </button>
+            ))}
+          </span>
+        )}
+        <button class="btn" disabled={!!busy || !nProc} onClick={() => setRenameOpen(true)} title="Aggiungi prefisso o suffisso, o sostituisci con una regex, ai nomi dei processor">
+          Rinomina…
+        </button>
         <button
           class="btn"
           disabled={!!busy || !draft.target}
@@ -478,6 +507,9 @@ Cambiano solo le posizioni.`)) return;
             refreshStates();
           }}
         />
+      )}
+      {renameOpen && (
+        <RenamePanel draft={draft} update={update} preselect={selected} onClose={() => setRenameOpen(false)} />
       )}
       {picker && (
         <TypePicker

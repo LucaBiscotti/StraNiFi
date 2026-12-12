@@ -617,6 +617,16 @@ aside.attrs.wide { width: min(55vw, 900px); }
 
 /* Processor e code (Structure) */
 .picker.state-panel { width: 760px; max-height: 80vh; }
+.picker.rename-panel { width: 620px; max-height: 85vh; }
+.rename-body { overflow: auto; }
+.rename-procs { list-style: none; margin: 6px 0; padding: 0; max-height: 160px; overflow: auto; border: 1px solid var(--line, #ddd); border-radius: 4px; }
+.rename-procs li { padding: 2px 8px; }
+.rename-preview { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+.rename-preview td, .rename-preview th { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line, #eee); }
+.rename-preview tr.bad td { color: var(--warn); }
+.align-tools { display: inline-flex; gap: 4px; }
+.copy-props { margin-top: 16px; border-top: 1px solid var(--line, #eee); padding-top: 8px; }
+.copy-props .check { display: block; margin: 2px 0; font-size: 12px; }
 .state-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .state-tabs { display: flex; gap: 6px; margin-top: 10px; }
 .state-filters { display: flex; gap: 8px; align-items: center; margin-top: 8px; }

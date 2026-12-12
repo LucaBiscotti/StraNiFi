@@ -6,6 +6,7 @@ import type { UiAdapter } from '../../adapters/adapter.ts';
 import { NO_AI_SEL, pruneSel, selectedUids, selectionRows, type AiSel } from '../../model/ai-select.ts';
 import { buildPrompt, exportAi, importAi, PROMPT_KINDS, promptExpectsJson, type AiScope, type ImportResult, type PromptKind } from '../../model/ai-format.ts';
 import type { Plan } from '../../model/compile.ts';
+import { LONG_PROPERTY_CHARS, longProperties, processorsUnder } from '../../model/long-props.ts';
 import { withAnswer, withRequest } from '../../model/ai-texts.ts';
 import { aiTextsNow, setAiTexts } from '../../storage.ts';
 import { processorsInOrder, walkDraft, type GroupNode, type StructureDraft } from '../../model/structure.ts';
@@ -75,6 +76,12 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
   }, [draft, catalog, scopeSel, picked.join(), anonymize]);
   const empty = !procs.length && !groups.length && !draft.chain.length;
   const noPick = scope.kind === 'processors' && !picked.length;
+  // Property troppo lunghe tra quelle che finiscono nel documento (stesso criterio dell'esportazione).
+  const longs = useMemo(() => {
+    const g = scopeSel.startsWith('g:') ? groups.find((x) => x.uid === scopeSel.slice(2)) : undefined;
+    const inScope = scopeSel === 'processors' ? procs.filter((p) => included.has(p.uid)) : g ? processorsUnder(g) : scopeSel === 'flow' ? procs : [];
+    return longProperties(inScope, catalog);
+  }, [draft, catalog, scopeSel, included]);
 
   /** Il testo da mandare; gli id brevi (ed eventuali segnaposto) restano nella bozza per riconoscere la risposta. */
   const make = (what: 'prompt' | 'doc') => () => {
@@ -153,6 +160,17 @@ export function NifaiTab({ draft, plan, update, replace, catalog, api, adapter, 
                   value={request}
                   onInput={(e) => setRequest(val(e))}
                 />
+              )}
+              {!('error' in exp) && longs.length > 0 && (
+                <div class="validation nifai-long">
+                  <b>{`Property molto lunghe: ${longs.length}`}</b>
+                  <div>{`Oltre ${LONG_PROPERTY_CHARS} caratteri, nel documento occupano molto spazio e la risposta dell'assistente può essere tagliata. Accorciale o manda solo la parte che ti serve.`}</div>
+                  <ul>
+                    {longs.map((l, i) => (
+                      <li key={i}>{`${l.processor} · ${l.property}: ${l.chars} caratteri`}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
               {'error' in exp ? (
                 <div class="error">{exp.error}</div>

@@ -18,6 +18,7 @@ import { AiAssist } from './AiAssist.tsx';
 import { ElHelp, textFieldOf, type TextField } from './ElHelp.tsx';
 import { MiniMap } from './MiniMap.tsx';
 import { SchedulingForm } from './SchedulingForm.tsx';
+import { CopyProps } from './CopyProps.tsx';
 
 interface Props {
   draft: StructureDraft;
@@ -229,6 +230,7 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
               </li>
             ))}
           </ul>
+          <CopyProps draft={draft} catalog={catalog} node={node} update={update} />
         </div>
       </div>
       <div class="footer">

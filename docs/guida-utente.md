@@ -160,6 +160,11 @@ Lo schema in cima all'editor mostra chi arriva a quale componente, tappa per tap
   Le azioni partono **subito su NiFi**, senza passare dalla bozza e dall'anteprima. Gli errori dei singoli
   processor (es. "non valido, NiFi non lo avvia") vengono elencati.
 - **⟲ Riallinea** mette in ordine sul canvas di NiFi i componenti del flusso, come se fossero appena stati creati.
+- **⇤ Sinistra, ⇔ Centro, ⤒ Alto, ↔ / ↕ Distribuisci** (solo con un flusso già su NiFi) agiscono sulla selezione del
+  canvas di NiFi: allineano o distribuiscono i componenti selezionati (la distribuzione richiede almeno 3) e cambiano
+  solo le posizioni.
+- **Rinomina…** aggiunge un prefisso o un suffisso, o sostituisce con un'espressione regolare, ai nomi dei processor
+  scelti. Prima c'è l'anteprima prima/dopo; se due nomi finiscono uguali la rinomina non si applica.
   Le code che passerebbero sopra ad altri componenti (anche componenti non gestiti dalla bozza) vengono fatte girare
   al largo con delle pieghe, quando c'è un percorso libero. Prima chiede conferma indicando quanti componenti e
   connessioni sposta: cambiano solo le posizioni, mai la configurazione.
@@ -247,6 +252,10 @@ La prova del Jolt dentro StraNiFi gira nel browser, con un motore che riproduce 
 standard: shift, default, remove, cardinality, modify, sort). Una spec che usa l'Expression Language (`${…}`) si può
 provare solo con **Verifica con NiFi**. Il playground di Jolt invece è un sito esterno: specifica ed esempio gli
 vengono passati nell'indirizzo. Non usarlo con dati riservati (vedi [sicurezza.md](sicurezza.md)).
+
+**Copia configurazione.** Sotto la lista dei processor c'è "Copia da «…»": si sceglie il processor sorgente, poi su
+quelli dello stesso tipo si incollano le property scelte. Le sensibili non si copiano mai e le property già uguali
+non compaiono. Il sorgente resta scelto mentre si passa ad altri processor.
 
 ### 1.7 Boring stuff
 
@@ -349,6 +358,10 @@ Accanto ai pulsanti di copia (nella scheda nifAI, in Life e in Autostrade) ci so
 - **Invia a *modello***: c'è solo se nelle impostazioni (⚙) è collegato un modello. La richiesta parte da sola, si
   vede l'attesa (con **Interrompi**) e la risposta compare nella casella, già controllata: resta da premere **Carica
   nella bozza** (o **Applica al processor** in Life). In Autostrade la spiegazione compare sotto il pulsante.
+
+**Property troppo lunghe.** Mentre scrivi la richiesta, nifAI elenca le property dei processor che superano i 2000
+caratteri (valori sensibili e predefiniti esclusi): nel documento occupano molto spazio e la risposta dell'assistente
+può essere tagliata. Accorciale, o manda solo la parte del flusso che ti serve con "Solo una parte".
 
 **Collegare un modello.** Nelle impostazioni (⚙ → **nifAI: modello AI collegato**) si scrivono l'**indirizzo** e il
 **modello**; **Prova la connessione** controlla che il servizio risponda, elenca i modelli disponibili e, se il campo
