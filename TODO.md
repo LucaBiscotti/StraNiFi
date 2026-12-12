@@ -125,6 +125,13 @@
   - [x] attributi in un pannello richiudibile e allargabile (filtro, copia con un clic, dettagli della coda o dell'evento)
   - [x] flowfile precedente / successivo della stessa coda senza tornare alla lista; impostazione per partire dal visualizzatore di NiFi
 
+- [x] **Strumenti sul flusso vero**
+  - [x] Boring stuff, Cerca flowfile: provenance per UUID, filename o attributo indicizzato; linea di vita con attributi cambiati, contenuto nel visualizzatore, confronto prima/dopo, figli di FORK/CLONE da seguire
+  - [x] Boring stuff, Controllo: segreti in chiaro, nomi di default, servizi e parametri non usati, gruppi vuoti, componenti scollegati, relationship aperte, code senza back pressure, errori terminati in silenzio
+  - [x] Boring stuff, Cerca e sostituisci nelle property di gruppo, sottogruppi e servizi (testo o regex, anteprima, conferma; sensibili e componenti in esecuzione esclusi)
+  - [x] Boring stuff, Confronta: due process group (aperto, selezionato, salvato anche da un'altra istanza, JSON esportato) e due parameter context con copia dei parametri
+  - [x] Life: tester dell'Expression Language (valutatore locale e Verifica con NiFi)
+
 ## Da fare più avanti
 
 Niente in sospeso.

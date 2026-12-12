@@ -11,6 +11,7 @@ l'e2e del visualizzatore, che usa un NiFi finto).
 | Integrazione Highway | `npm run test:highway -- 9443` (o `8443`) | sì | no | ~2-3 minuti |
 | Integrazione Jolt | `npm run test:jolt -- 9443` (o `8443`) | sì | no | pochi secondi |
 | Integrazione nifAI | `npm run test:ai -- 9443` (o `8443`) | sì | no | pochi secondi |
+| Integrazione strumenti | `npm run test:tools -- 9443` (o `8443`) | sì | no | pochi secondi |
 | End-to-end 1.x | `npm run test:e2e -- 9443` | sì | Chrome | ~3 minuti |
 | End-to-end 2.x | `npm run test:e2e2 -- 8443` | sì | Chrome | ~1 minuto |
 | End-to-end Firefox | `npm run test:firefox -- 9443` (o `8443`) | sì | Firefox | ~1 minuto |
@@ -42,7 +43,7 @@ richieste vanno a `localhost`: non copiare questa impostazione in codice che par
 
 ## 2. Unit (`npm test`)
 
-`node --test "test/**/*.test.ts"`: 132 test in quattordici file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
+`node --test "test/**/*.test.ts"`: circa 200 test in ventisei file, tutti su funzioni pure di `src/model/`, `src/nifi/` e
 `src/i18n/`. Nessuna rete, nessun DOM. Il catalogo dei processor è finto (`CatalogLike` con poche relationship per
 tipo).
 
@@ -61,6 +62,11 @@ tipo).
 | `ai-connect.test.ts` | 8 | Modello collegato con un `fetch` finto: indirizzo base (`/v1` aggiunto), http bloccato da una pagina https tranne localhost, richiesta in formato OpenAI con la chiave solo se c'è, risposta interrotta per lunghezza, errori spiegati (rete e CORS, chiave, modello mancante, risposta non JSON, interruzione), elenco dei modelli nei formati OpenAI e Ollama, link alle chat con la richiesta solo se non è troppo lunga, indirizzi accettati per la finestra normale (`isChatUrl`), impostazioni. |
 | `parquet.test.ts` | 6 | Lettore Parquet su file costruiti da `test/helpers/parquet-writer.ts` (uno scrittore minimo che segue la specifica: Thrift compact, pagine v1 e v2, dizionario, livelli RLE e bit-packed, DELTA_BINARY_PACKED, snappy e gzip): nulli, decimali, timestamp (anche in microsecondi), date, UUID, liste a tre e due livelli, mappe, più pagine e più gruppi di righe, limite di righe, compressione non supportata, snappy e LZ4. |
 | `viewer.test.ts` | 10 | Visualizzatore: file Avro (schema incorporato, null/deflate/snappy, unioni, array, mappe, enum, tipi logici, marcatore rovinato), riconoscimento del formato, codifiche, JSON indentato senza perdere i numeri lunghi, XML indentato, CSV (separatore, virgolette, intestazione), tabelle e testo per Excel, esadecimale, righe spezzate, ricerca (maiuscole, parola intera, regex), nomi da scaricare e tipi sicuri per una scheda nuova, `ref` di NiFi 1.x e 2.x (coda e provenance) e flowfile vicini. |
+| `el-eval.test.ts` | 9 | Tester dell'Expression Language: attributi (anche tra apici), testo libero e più espressioni, `$${`, funzioni di testo, ricerca e regex (anche con i gruppi `$1`), condizioni e `ifElse`, numeri interi e decimali come in Java, date (`now`, `format`, `toDate` con fuso orario e ora legale), funzioni senza soggetto e su più attributi, parametri, errori di sintassi con la posizione, funzioni non supportate, attributi di esempio da righe o JSON, spec per la verifica con NiFi (testo e risultati protetti con `escapeJson`). Le stesse espressioni passano da NiFi in `test:tools`. |
+| `provenance.test.ts` | 5 | Cerca flowfile: campi di ricerca e scelta automatica (UUID o filename), corpo della query, ora degli eventi di NiFi, flowfile trovati e linea di vita in ordine (attese, attributi aggiunti/cambiati/tolti, confronto disponibile), indirizzi del contenuto e del visualizzatore (1.x e 2.x, nodo del cluster), differenze riga per riga e tratti uguali nascosti, testo o binario. |
+| `lint.test.ts` | 3 | Controllo del flusso su una fotografia (`test/helpers/nifi-flow.ts`): segreti in chiaro (property dinamica sì, sensibile o con parametro no), nomi di default, servizi e parametri non usati, gruppi vuoti, componenti scollegati, relationship aperte, code senza back pressure, failure terminate; un flusso in ordine senza problemi. |
+| `replace.test.ts` | 3 | Cerca e sostituisci: gruppo, sottogruppi e servizi, sensibili saltate, processor in esecuzione e servizi attivi bloccati, maiuscole, valore intero, regex non valida; anteprima con testo letterale o regex con gruppi; scrittura su un NiFi finto (solo i componenti modificabili, una richiesta per componente, niente sovrascritture se il valore è cambiato dopo la ricerca). |
+| `compare.test.ts` | 4 | Confronta: un process group letto da NiFi contro un "Download flow definition" (aggiunti, tolti, property e pianificazione diverse, code, servizi, sensibili esclusi, opzioni per ignorare pianificazione e code), nomi ripetuti, confronto salvato riletto, JSON non riconosciuto; parametri (solo da una parte, diversi, sensibili, uguali) e parametri da copiare. |
 | `life-helpers.test.ts` | 9 | Gruppi di property, aggiornamento da NiFi senza perdere le modifiche locali, JsonPath (percorsi, valutazione, liste e oggetti che richiedono Return Type json), UpdateAttribute valori ↔ EL, nomi delle property di Jolt in 1.x e 2.x, dipendenze tra property. Custom Text di GenerateFlowFile tra le property principali; catalogo delle funzioni EL (niente doppioni, testi nelle due lingue) e ricerca in italiano e in inglese. |
 
 ### Gli aiuti di `import.test.ts`
@@ -161,6 +167,16 @@ istruzioni per l'AI, come finisce negli appunti):
 Sulla 2.13.0 i numeri sono simili (StraNiFi demo: 42 908 → 3 926, −91%). Il risparmio cresce con la dimensione del
 flusso: nei flussi piccoli pesano di più le istruzioni fisse.
 
+## 4d. Integrazione strumenti (`npm run test:tools -- <porta>`)
+
+`test/integration/tools.int.ts` crea il gruppo `StraNiFi strumenti (test)` con due processor che usano lo stesso host
+(uno con una property dinamica `password` in chiaro e il nome di default), poi: **Controllo** (scollegati, nome di
+default, segreto in chiaro), **Cerca e sostituisci** dell'host con la scrittura vera e la rilettura da NiFi,
+**Confronta** tra la fotografia prima e dopo (cambiano solo le due property). Alla fine cancella il gruppo. Poi manda
+una serie di espressioni al **Verifica con NiFi** del tester dell'Expression Language (interfaccia Advanced di
+JoltTransformJSON con gli attributi di esempio) e controlla che il risultato sia uguale a quello del valutatore di
+StraNiFi.
+
 ## 5. End-to-end (`npm run test:e2e -- <porta>`)
 
 `test/e2e/ui.e2e.ts` ricompila l'estensione (`node build.mjs`), poi lancia Chrome in headless con puppeteer-core e
@@ -220,6 +236,7 @@ cancella (per nome) prima di ricrearli.
 | `test:highway` | `StraNiFi highway demo` (fermo) | lo stesso, con eventuali gruppi di test rimasti dentro |
 | `test:e2e` | `Flusso e2e`, `Flusso e2e boring`, il contesto `Flusso e2e boring parametri` | tutti i gruppi e i contesti il cui nome inizia con `Flusso e2e` |
 | `test:e2e2` | niente (cancella `StraNiFi v2 e2e` alla fine) | `StraNiFi v2 e2e` |
+| `test:tools` | niente (cancella `StraNiFi strumenti (test)` alla fine) | `StraNiFi strumenti (test)` |
 | `test:jolt`, `test:ai`, `test:firefox`, `test:i18n`, `test:editors`, `test:nifai` | niente | — |
 
 I gruppi temporanei di Highway (`StraNiFi Highway …`) vengono sempre rimossi a fine prova, tranne quando il test
@@ -254,7 +271,7 @@ Regole pratiche:
 2. `npm test`
 3. `npm run test:nifi -- 9443` e `npm run test:nifi -- 8443`
 4. `npm run test:highway -- 9443` e `npm run test:highway -- 8443`
-5. `npm run test:jolt -- 9443` e `npm run test:jolt -- 8443`; `npm run test:ai -- 9443` e `-- 8443` (dopo i passi 3 e 4)
+5. `npm run test:jolt -- 9443` e `npm run test:jolt -- 8443`; `npm run test:tools -- 9443` e `-- 8443`; `npm run test:ai -- 9443` e `-- 8443` (dopo i passi 3 e 4)
 6. `npm run test:e2e -- 9443` e `npm run test:e2e2 -- 8443`, poi controllo degli screenshot in `extension/test-results/`
 7. `npm run test:firefox -- 9443` e `-- 8443`; `npm run test:i18n -- 9443` e `-- 8443`; `npm run test:editors -- 9443` e `-- 8443`; `npm run test:nifai -- 9443` e `-- 8443`
 8. Una prova a mano dell'estensione caricata da `dist/` (e da `dist-firefox/`), sulla funzione cambiata.

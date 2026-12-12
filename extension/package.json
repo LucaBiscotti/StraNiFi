@@ -14,6 +14,7 @@
     "test:nifi": "node test/integration/apply.int.ts",
     "test:highway": "node test/integration/highway.int.ts",
     "test:jolt": "node test/integration/jolt.int.ts",
+    "test:tools": "node test/integration/tools.int.ts",
     "test:e2e": "node build.mjs && node test/e2e/ui.e2e.ts",
     "test:e2e2": "node build.mjs && node test/e2e/ui2.e2e.ts",
     "test:i18n": "npm run build && node test/e2e/i18n.e2e.ts",

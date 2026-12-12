@@ -1,6 +1,7 @@
 // Bozze salvate in chrome.storage.local, una per istanza NiFi (origin).
 
 import { sanitizeAiTexts, type AiTexts } from './model/ai-texts.ts';
+import type { FlowTree } from './model/compare.ts';
 import { persistableTests, type HwTest } from './model/highway.ts';
 import { migrateDraft, type StructureDraft } from './model/structure.ts';
 
@@ -49,6 +50,31 @@ export function setAiTexts(next: AiTexts) {
   aiTimer = setTimeout(() => {
     chrome.storage.local.set({ [aiKey()]: aiTexts }).catch(() => {});
   }, 300);
+}
+
+// Process group salvati per "Confronta": una chiave sola per tutte le istanze, così si confronta DEV con PROD.
+const compareKey = 'stranifi:compare';
+export const MAX_COMPARE_SAVES = 20;
+
+export interface CompareSave {
+  id: string;
+  name: string;
+  origin: string;
+  date: string;
+  tree: FlowTree;
+}
+
+export async function loadCompareSaves(): Promise<CompareSave[]> {
+  try {
+    const res = await chrome.storage.local.get(compareKey);
+    return Array.isArray(res[compareKey]) ? (res[compareKey] as CompareSave[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCompareSaves(list: CompareSave[]): Promise<void> {
+  await chrome.storage.local.set({ [compareKey]: list.slice(0, MAX_COMPARE_SAVES) });
 }
 
 // Test di Highway: uno per processor (SINGLE) e uno per process group (FLOW).

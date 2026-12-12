@@ -869,7 +869,7 @@ export async function enableService(api: NiFiApi, id: string): Promise<string | 
 }
 
 /** Modifica i parametri di un contesto (NiFi lo fa in modo asincrono, fermando e riavviando chi li usa). */
-async function updateParameterContext(api: NiFiApi, id: string, parameters: Record<string, unknown>[]) {
+export async function updateParameterContext(api: NiFiApi, id: string, parameters: Record<string, unknown>[]) {
   const cur = await api.get(`/parameter-contexts/${id}`);
   const res = await api.post(`/parameter-contexts/${id}/update-requests`, {
     revision: { ...cur.revision, clientId: api.clientId },

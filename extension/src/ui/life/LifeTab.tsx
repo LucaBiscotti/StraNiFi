@@ -206,7 +206,7 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
             ) : (
               <PropertyForm node={node} def={def} edit={edit} dynamicElsewhere={special && def && special !== 'jolt' ? SPECIAL_LABEL[special] : undefined} />
             )}
-            {tab !== 'sched' && usesEL && <ElHelp field={() => lastField.current} />}
+            {tab !== 'sched' && usesEL && <ElHelp field={() => lastField.current} api={api} version={info.version} />}
             {tab !== 'sched' && (
               <AiAssist draft={draft} node={node} catalog={catalog} update={update} special={def ? special : undefined} onApplied={() => special && def && setTab('special')} />
             )}

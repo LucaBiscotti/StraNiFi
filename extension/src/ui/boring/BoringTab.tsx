@@ -13,7 +13,11 @@ import { SyncBar } from '../SyncBar.tsx';
 import { LogButton } from '../LogButton.tsx';
 import { BottleneckPanel } from './BottleneckPanel.tsx';
 import { AvroPanel } from './AvroPanel.tsx';
+import { ComparePanel } from './ComparePanel.tsx';
 import { ControllerPanel } from './ControllerPanel.tsx';
+import { FlowFilePanel } from './FlowFilePanel.tsx';
+import { LintPanel } from './LintPanel.tsx';
+import { ReplacePanel } from './ReplacePanel.tsx';
 import { ParamsPanel } from './ParamsPanel.tsx';
 import { QueuesPanel } from './QueuesPanel.tsx';
 import { ServicesPanel } from './ServicesPanel.tsx';
@@ -30,7 +34,7 @@ interface Props {
   onNext?: () => void;
 }
 
-type Tab = 'services' | 'params' | 'avro' | 'queues' | 'controller' | 'bottleneck';
+type Tab = 'services' | 'params' | 'avro' | 'queues' | 'controller' | 'bottleneck' | 'flowfile' | 'lint' | 'replace' | 'compare';
 
 interface Remote {
   /** Gruppo letto: quello del flusso, o quello aperto se la bozza non è ancora su NiFi. */
@@ -95,6 +99,19 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
           <button class={tab === 'controller' ? 'on' : ''} onClick={() => setTab('controller')} title="Servizi a livello di controller (reporting task, registry)">
             Livello controller
           </button>
+          <span class="tab-sep" />
+          <button class={tab === 'flowfile' ? 'on' : ''} onClick={() => setTab('flowfile')} title="Cerca un flowfile nella provenance e segui il suo percorso">
+            Cerca flowfile
+          </button>
+          <button class={tab === 'lint' ? 'on' : ''} onClick={() => setTab('lint')} title="Segreti in chiaro, nomi di default, componenti inutili o scollegati">
+            Controllo
+          </button>
+          <button class={tab === 'replace' ? 'on' : ''} onClick={() => setTab('replace')} title="Cerca e sostituisci nelle property di tutto il process group">
+            Cerca e sostituisci
+          </button>
+          <button class={tab === 'compare' ? 'on' : ''} onClick={() => setTab('compare')} title="Differenze tra due process group o due parameter context">
+            Confronta
+          </button>
           <div class="grow" />
           <button class="btn small reload" disabled={remote.loading} onClick={load} title="Rilegge servizi, parametri e code da NiFi">
             {remote.loading ? 'Lettura da NiFi…' : '↻ NiFi'}
@@ -127,6 +144,14 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
             <ControllerPanel api={api} catalog={catalog} />
           ) : tab === 'bottleneck' ? (
             <BottleneckPanel api={api} adapter={adapter} groupId={remote.groupId} />
+          ) : tab === 'flowfile' ? (
+            <FlowFilePanel api={api} adapter={adapter} info={info} />
+          ) : tab === 'lint' ? (
+            <LintPanel api={api} adapter={adapter} groupId={remote.groupId} />
+          ) : tab === 'replace' ? (
+            <ReplacePanel api={api} adapter={adapter} groupId={remote.groupId} />
+          ) : tab === 'compare' ? (
+            <ComparePanel api={api} adapter={adapter} />
           ) : tab === 'avro' ? (
             <AvroPanel draft={draft} update={update} catalog={catalog} />
           ) : (

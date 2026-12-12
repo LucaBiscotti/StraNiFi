@@ -128,7 +128,7 @@ try {
   await page.keyboard.press('a');
   await page.keyboard.up('Control');
   await page.keyboard.type('${filename}');
-  await clickText('h3.toggle', "Funzioni dell'Expression Language");
+  await clickText('h3.toggle', 'Expression Language: prova e funzioni');
   await page.waitForSelector($('.el-help input'));
   // Cursore dentro l'espressione, prima della graffa finale.
   await page.click(exprInput);
