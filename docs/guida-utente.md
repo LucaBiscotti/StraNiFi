@@ -268,6 +268,13 @@ Le cose noiose ma necessarie, in cinque schede:
   sistemati. **Usalo in un servizio** lo mette in un reader o writer.
 - **Code**: impostazioni per tutte le code del flusso (back pressure, scadenza, priorità, bilanciamento), più
   **eccezioni** per singola coda. Vengono inviate solo le differenze dai valori di NiFi.
+- **Colli di bottiglia**: legge le statistiche di NiFi (status del gruppo e storia delle code, ultimi 5 minuti) e
+  classifica i componenti che rallentano il flusso: code piene o in back pressure, code che crescono (entrano più
+  flowfile di quanti escono), processor saturi o con task lenti, processor fermi con la coda piena. Per ognuno
+  spiega il perché e dà suggerimenti (più task concorrenti, load balancing in cluster, soglia di back pressure,
+  pianificazione). **Apri sul canvas** porta la vista sul componente. Lascia girare il flusso un po' prima di
+  analizzare. Il calcolo è in `model/bottleneck.ts`. Lo status non riporta i task concorrenti configurati: la
+  saturazione è misurata su un task.
 - **Livello controller**: i controller service di NiFi che non stanno in un process group (li usano reporting task,
   registry client e regole di analisi). Qui le modifiche vanno **subito** su NiFi, senza bozza né anteprima: crea,
   configura (**Salva su NiFi**), **Attiva** / **Disattiva**, elimina. Servono i permessi di NiFi sul controller.
