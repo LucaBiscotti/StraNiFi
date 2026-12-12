@@ -1,18 +1,46 @@
 // Finestra "Processor e code" di Structure: checklist dei processor del flusso legato (avvia, ferma, abilita,
 // disabilita) e delle code (svuota). Le azioni partono subito su NiFi, non passano dalla bozza.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { UiAdapter } from '../../adapters/adapter.ts';
+import {
+  DEFAULT_ORDERED,
+  runOrderedStart,
+  runOrderedStop,
+  startPlan,
+  stopPlan,
+  type FlowEdge,
+  type OrderedResult,
+  type ProcProgress,
+} from '../../model/ordered-run.ts';
 import { matches, stateRows, type ProcRow, type QueueRow } from '../../model/state-rows.ts';
 import type { StructureDraft } from '../../model/structure.ts';
 import type { NiFiApi } from '../../nifi/api.ts';
 import { dropQueue } from '../../nifi/queues.ts';
-import { setProcessorState, type RunState } from '../../nifi/run-state.ts';
+import { fetchQueued, setProcessorState, type RunState } from '../../nifi/run-state.ts';
 import { fetchSnapshot } from '../../nifi/snapshot.ts';
 import { getSettings } from '../../settings.ts';
 import { EscClose } from '../EscClose.tsx';
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
+
+const PROGRESS_LABEL: Record<ProcProgress, string> = {
+  waiting: '… in attesa',
+  working: '⟳ in corso',
+  done: '✓ fatto',
+  error: '✗ errore',
+};
+
+/** Avanzamento di una fermata o di un avvio in ordine: un elemento per processor, nell'ordine in cui si procede. */
+interface Ordered {
+  title: string;
+  ids: string[];
+  status: Record<string, ProcProgress>;
+  /** Flowfile ancora in coda a monte del passo in corso. */
+  left: number | null;
+  /** Esito finale (vuoto finché il lavoro è in corso). */
+  result: string;
+}
 
 const STATE_LABEL: Record<string, string> = {
   RUNNING: '▶ in esecuzione',
@@ -43,6 +71,9 @@ export function StatePanel({ api, adapter, draft, preselect, onClose }: Props) {
   const [onlyFull, setOnlyFull] = useState(true);
   const [busy, setBusy] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
+  const [ordered, setOrdered] = useState<Ordered | null>(null);
+  const [timeoutMin, setTimeoutMin] = useState(5);
+  const cancelRef = useRef(false);
 
   const load = async () => {
     const t = draft.target!;
@@ -110,6 +141,72 @@ export function StatePanel({ api, adapter, draft, preselect, onClose }: Props) {
         }
       }
       setErrors(errs);
+    });
+  };
+
+  const orderedRun = (kind: 'stop' | 'start') => {
+    const stopping = kind === 'stop';
+    const todo = selP.filter((p) => (stopping ? p.state === 'RUNNING' : p.state === 'STOPPED'));
+    if (!todo.length) return;
+    const ids = todo.map((p) => p.id);
+    const edges: FlowEdge[] = queues.map((q) => ({ id: q.id, from: q.fromId, to: q.toId }));
+    const outside = new Set((procs ?? []).filter((p) => !ids.includes(p.id)).map((p) => p.id));
+    const plan = stopping ? stopPlan(ids, edges, outside) : startPlan(ids, edges);
+    const ask = stopping
+      ? `Fermare ${todo.length} processor in ordine, dalla sorgente al fondo? Per ogni livello si aspetta che le code a monte si svuotino (al massimo ${timeoutMin} min), così non si perdono flowfile.`
+      : `Avviare ${todo.length} processor dal fondo verso la sorgente?`;
+    if (!confirm(ask)) return;
+    const name = (id: string) => procs?.find((p) => p.id === id)?.name ?? id;
+    const order = plan.flatMap((st) => st.procs);
+    const state: Ordered = {
+      title: stopping ? 'Ferma e svuota in ordine' : 'Avvia dal fondo',
+      ids: order,
+      status: Object.fromEntries(order.map((id) => [id, 'waiting' as ProcProgress])),
+      left: null,
+      result: '',
+    };
+    cancelRef.current = false;
+    setOrdered({ ...state });
+    const groupId = draft.target!.groupId;
+    run(stopping ? 'Fermata in ordine…' : 'Avvio in ordine…', async () => {
+      const deps = {
+        setState: async (id: string, st: 'RUNNING' | 'STOPPED') => {
+          try {
+            await setProcessorState(api, id, st);
+          } catch (e) {
+            throw new Error(`${name(id)}: ${(e as Error).message}`);
+          }
+        },
+        queued: () => fetchQueued(api, groupId),
+        sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+        now: () => Date.now(),
+        cancelled: () => cancelRef.current,
+        onProgress: (id: string | null, st: ProcProgress, note?: string) => {
+          if (id === null) state.left = Number(note ?? 0);
+          else {
+            state.status[id] = st;
+            if (st === 'working') state.left = null;
+          }
+          setOrdered({ ...state, status: { ...state.status } });
+        },
+      };
+      const r: OrderedResult = stopping
+        ? await runOrderedStop(plan, deps, { ...DEFAULT_ORDERED, timeoutMs: Math.max(1, timeoutMin) * 60_000 })
+        : await runOrderedStart(plan, deps);
+      const rest = r.untouched.length ? ` Non toccati: ${r.untouched.length} processor (restano come erano).` : '';
+      state.left = null;
+      state.result =
+        r.outcome === 'done'
+          ? stopping
+            ? 'Fermati tutti, con le code svuotate.'
+            : 'Avviati tutti.'
+          : r.outcome === 'cancelled'
+            ? 'Annullato.' + rest
+            : r.outcome === 'timeout'
+              ? `Tempo scaduto: le code a monte non si sono svuotate.${rest}`
+              : 'Terminato con errori.' + rest;
+      setOrdered({ ...state, status: { ...state.status } });
+      setErrors(r.errors);
     });
   };
 
@@ -227,6 +324,32 @@ export function StatePanel({ api, adapter, draft, preselect, onClose }: Props) {
           </ul>
         )}
         <footer class="state-actions">
+          {ordered && (
+            <div class="state-ordered">
+              <b>{ordered.title}</b>
+              <ul class="state-list">
+                {ordered.ids.map((id) => (
+                  <li key={id}>
+                    <span class={'st st-' + ordered.status[id]}>{PROGRESS_LABEL[ordered.status[id]]}</span>
+                    <span class="t" data-no-tr>
+                      {procs?.find((p) => p.id === id)?.name ?? id}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {ordered.left !== null && <div class="muted">{`Aspetto che le code a monte si svuotino: ${ordered.left} flowfile ancora in coda.`}</div>}
+              {ordered.result && <div class="muted">{ordered.result}</div>}
+              {ordered.result ? (
+                <button class="btn small" onClick={() => setOrdered(null)}>
+                  Nascondi
+                </button>
+              ) : (
+                <button class="btn small danger" onClick={() => (cancelRef.current = true)} title="Interrompe: i processor non ancora toccati restano come sono">
+                  Annulla
+                </button>
+              )}
+            </div>
+          )}
           {errors.length > 0 && <div class="error">{errors.join('\n')}</div>}
           <div class="state-buttons">
             {tab === 'procs' ? (
@@ -241,6 +364,26 @@ export function StatePanel({ api, adapter, draft, preselect, onClose }: Props) {
                 <button class="btn" disabled={!!busy || !selP.some((p) => p.state === 'DISABLED')} onClick={() => applyState('STOPPED', 'Abilito…', (st) => st === 'DISABLED')} title="I processor disabilitati tornano fermi">
                   ✓ Abilita
                 </button>
+                <button
+                  class="btn"
+                  disabled={!!busy || !selP.some((p) => p.state === 'RUNNING')}
+                  onClick={() => orderedRun('stop')}
+                  title="Ferma i processor scelti dalla sorgente in giù, aspettando che le code si svuotino: nessun flowfile perso"
+                >
+                  ■ Ferma e svuota in ordine
+                </button>
+                <button
+                  class="btn"
+                  disabled={!!busy || !selP.some((p) => p.state === 'STOPPED')}
+                  onClick={() => orderedRun('start')}
+                  title="Avvia i processor scelti partendo dal fondo, così le code a valle sono pronte"
+                >
+                  ▶ Avvia dal fondo
+                </button>
+                <label class="check" title="Attesa massima per lo svuotamento delle code di ogni livello">
+                  timeout
+                  <input type="number" min={1} max={120} value={timeoutMin} style="width:3.5em" onInput={(e) => setTimeoutMin(Number(val(e)) || 5)} /> min
+                </label>
                 <button class="btn" disabled={!!busy || !selP.some((p) => p.state !== 'DISABLED')} onClick={() => applyState('DISABLED', 'Disabilito…', () => true)} title="Quelli in esecuzione vengono prima fermati">
                   ⊘ Disabilita
                 </button>

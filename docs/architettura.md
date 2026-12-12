@@ -163,6 +163,7 @@ bug NIFI-14006.
 | `el-functions.ts` | Catalogo delle funzioni dell'Expression Language di NiFi (categoria, esempio da inserire, descrizione in italiano e in inglese) e ricerca, per il riquadro `ui/life/ElHelp.tsx`. |
 | `jolt-engine.ts` | Motore Jolt in TypeScript (shift, default, remove, cardinality, modify, sort, …) per provare la spec dentro StraNiFi; verificato contro il Jolt di NiFi da `test:jolt`. |
 | `boring.ts`, `avro.ts` | Collegamento dei controller service (anche ereditati dai gruppi superiori), parametri, variabili, impostazioni delle code, schema Avro da un esempio. |
+| `ordered-run.ts` | Fermata/avvio in ordine: livelli del grafo (cicli compressi), `stopPlan`/`startPlan` e cicli `runOrderedStop`/`runOrderedStart` con le operazioni su NiFi iniettate (timeout, annulla, progresso). |
 | `state-rows.ts` | Righe della finestra "Processor e code" di Structure (processor con stato, code con i flowfile) da uno `Snapshot`, anche per una bozza legata solo ad alcuni componenti. |
 | `services-admin.ts` | Servizi a livello di controller: elenco, creazione, modifica, attivazione ed eliminazione immediate (non passano dalla bozza). |
 | `ai-format.ts` | nifAI: bozza ↔ formato compatto `stranifi-ai/1` (esportazione per ambito, import tollerante con errori e suggerimenti, elenco delle modifiche), anonimizzazione reversibile, richieste pronte. |

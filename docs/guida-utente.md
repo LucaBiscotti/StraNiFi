@@ -154,6 +154,12 @@ Lo schema in cima all'editor mostra chi arriva a quale componente, tappa per tap
     **Abilitano** o **Disabilitano**. Ogni pulsante agisce solo su quelli per cui ha senso (Ferma solo gli avviati,
     Abilita solo i disabilitati); un disabilitato da avviare viene prima abilitato, un avviato da disabilitare
     prima fermato.
+  - **■ Ferma e svuota in ordine** ferma i processor spuntati senza perdere dati: prima le sorgenti, poi aspetta che
+    le code a monte di ogni livello si svuotino e passa al livello successivo, fino al fondo. Si vede l'avanzamento
+    per processor; il **timeout** (minuti, per livello) dice quanto aspettare, **Annulla** interrompe (i processor
+    non ancora toccati restano avviati). Le code che toccano processor non spuntati o già fermi non si aspettano.
+    **▶ Avvia dal fondo** fa il contrario: avvia i processor fermi spuntati partendo dall'ultimo, così le code a
+    valle sono pronte quando arrivano i dati.
   - **Code**: le connessioni con il numero di flowfile in coda (di default solo quelle non vuote). Si spuntano quelle
     da svuotare e **Svuota le selezionate**, con conferma.
 

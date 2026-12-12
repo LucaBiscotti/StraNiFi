@@ -640,6 +640,10 @@ label.check.state-all { margin: 8px 0 0; font-size: 12px; }
 .state-list .st { font-size: 11px; min-width: 104px; color: var(--muted); }
 .state-list .st-running { color: #1f7a3a; }
 .state-list .st-disabled { color: #a05a00; }
+.state-list .st-done { color: #1f7a3a; }
+.state-list .st-error { color: var(--warn); }
+.state-ordered { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.state-ordered .state-list { max-height: 140px; overflow: auto; }
 .state-list .qn { font-size: 12px; min-width: 44px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .state-list .qn.full { color: var(--text); font-weight: 600; }
 .state-list .warn-inline { color: var(--warn); font-size: 11px; }
