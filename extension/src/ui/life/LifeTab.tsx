@@ -65,6 +65,8 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
     special === 'update' ||
     !!def?.propertyDescriptors.some((d) => d.expressionLanguageScope && d.expressionLanguageScope !== 'NONE');
   const [tab, setTab] = useState<Tab>(special ? 'special' : 'props');
+  // Strumenti sotto il form: uno solo aperto alla volta, così la pagina resta corta.
+  const [tool, setTool] = useState<'el' | 'ai' | null>(null);
   const [remote, setRemote] = useState<Remote | null>(null);
   // Ultimo campo di testo usato: lì il riquadro dell'Expression Language inserisce le funzioni.
   const lastField = useRef<TextField | undefined>(undefined);
@@ -206,9 +208,24 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
             ) : (
               <PropertyForm node={node} def={def} edit={edit} dynamicElsewhere={special && def && special !== 'jolt' ? SPECIAL_LABEL[special] : undefined} />
             )}
-            {tab !== 'sched' && usesEL && <ElHelp field={() => lastField.current} api={api} version={info.version} />}
             {tab !== 'sched' && (
-              <AiAssist draft={draft} node={node} catalog={catalog} update={update} special={def ? special : undefined} onApplied={() => special && def && setTab('special')} />
+              <div class="life-tools">
+                <div class="life-tools-bar">
+                  <span class="muted">Strumenti</span>
+                  {usesEL && (
+                    <button class={tool === 'el' ? 'btn small on' : 'btn small'} onClick={() => setTool(tool === 'el' ? null : 'el')}>
+                      Expression Language
+                    </button>
+                  )}
+                  <button class={tool === 'ai' ? 'btn small on' : 'btn small'} onClick={() => setTool(tool === 'ai' ? null : 'ai')}>
+                    Aiuto dell'AI
+                  </button>
+                </div>
+                {tool === 'el' && usesEL && <ElHelp embedded field={() => lastField.current} api={api} version={info.version} />}
+                {tool === 'ai' && (
+                  <AiAssist embedded draft={draft} node={node} catalog={catalog} update={update} special={def ? special : undefined} onApplied={() => special && def && setTab('special')} />
+                )}
+              </div>
             )}
           </div>
         </div>

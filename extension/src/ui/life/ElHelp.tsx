@@ -18,8 +18,8 @@ export function textFieldOf(e: Event): TextField | undefined {
   return undefined;
 }
 
-export function ElHelp({ field, api, version }: { field: () => TextField | undefined; api?: NiFiApi; version?: string }) {
-  const [open, setOpen] = useState(false);
+export function ElHelp({ field, api, version, embedded }: { field: () => TextField | undefined; api?: NiFiApi; version?: string; embedded?: boolean }) {
+  const [open, setOpen] = useState(!!embedded);
   const [query, setQuery] = useState('');
   const [shut, setShut] = useState<Set<string>>(() => new Set(EL_CATEGORIES.slice(1).map((c) => c.id)));
   const [lang, setLang] = useState<Lang>(getLang());
@@ -58,10 +58,12 @@ export function ElHelp({ field, api, version }: { field: () => TextField | undef
   const cats = searchEl(query, lang);
   const searching = query.trim() !== '';
   return (
-    <div class="el-help" data-el-ignore>
-      <h3 class="toggle" onClick={() => setOpen(!open)}>
-        {open ? '▾' : '▸'} Expression Language: prova e funzioni
-      </h3>
+    <div class={embedded ? 'el-help embedded' : 'el-help'} data-el-ignore>
+      {!embedded && (
+        <h3 class="toggle" onClick={() => setOpen(!open)}>
+          {open ? '▾' : '▸'} Expression Language: prova e funzioni
+        </h3>
+      )}
       {open && (
         <>
           <ElTester field={field} api={api} version={version} />
