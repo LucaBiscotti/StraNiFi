@@ -132,6 +132,8 @@ export const P7: [string, string][] = [
   ['Gestore {0}', 'Handler {0}'],
   // Life: aiuto dell'AI
   ['Fatti aiutare dall\'AI', 'Get help from the AI'],
+  ['Strumenti', 'Tools'],
+  ['Aiuto dell\'AI', 'AI help'],
   [
     'Descrivi cosa deve fare il processor e, se serve, un esempio in ingresso e l\'uscita attesa. Copia la richiesta nella chat del tuo assistente AI e incolla qui la risposta: le property vengono controllate e applicate alla bozza.',
     'Describe what the processor must do and, if useful, a sample input and the expected output. Copy the request into the chat of your AI assistant and paste the answer here: the properties are checked and applied to the draft.',

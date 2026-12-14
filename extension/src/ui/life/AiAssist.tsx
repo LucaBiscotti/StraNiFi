@@ -19,7 +19,7 @@ const SAMPLE_KEYS: Partial<Record<SpecialEditor, [string, string?]>> = {
   xpath: ['sample'],
 };
 
-export function AiAssist({ draft, node, catalog, update, special, onApplied }: {
+export function AiAssist({ draft, node, catalog, update, special, onApplied, embedded }: {
   draft: StructureDraft;
   node: ProcessorNode;
   catalog: Catalog;
@@ -27,8 +27,10 @@ export function AiAssist({ draft, node, catalog, update, special, onApplied }: {
   special?: SpecialEditor;
   /** Dopo aver applicato la risposta (per mostrare l'editor che la prova). */
   onApplied: () => void;
+  /** Dentro il riquadro "Strumenti" di Life: sempre aperto, senza titolo. */
+  embedded?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!embedded);
   const [anonymize, setAnonymize] = useState(false);
   const [answer, setAnswer] = useState('');
   const [checked, setChecked] = useState<(ImportResult & { node?: ProcessorNode }) | null>(null);
@@ -87,10 +89,12 @@ export function AiAssist({ draft, node, catalog, update, special, onApplied }: {
   };
 
   return (
-    <div class="ai-assist" data-el-ignore>
-      <h3 class="toggle" onClick={() => setOpen(!open)}>
-        {open ? '▾' : '▸'} Fatti aiutare dall'AI
-      </h3>
+    <div class={embedded ? 'ai-assist embedded' : 'ai-assist'} data-el-ignore>
+      {!embedded && (
+        <h3 class="toggle" onClick={() => setOpen(!open)}>
+          {open ? '▾' : '▸'} Fatti aiutare dall'AI
+        </h3>
+      )}
       {open && (
         <>
           <p class="muted">

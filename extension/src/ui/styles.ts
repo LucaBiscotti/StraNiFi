@@ -291,6 +291,10 @@ code { background: #eef2f4; padding: 0 4px; border-radius: 2px; font-size: 12px;
 .el-help { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 4px; }
 .el-help .el-note { margin: 6px 0; }
 .ai-assist { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 4px; }
+.life-tools { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 10px; }
+.life-tools-bar { display: flex; align-items: center; gap: 8px; }
+.life-tools-bar .btn.on { background: var(--teal); color: #fff; border-color: var(--teal); }
+.el-help.embedded, .ai-assist.embedded { margin-top: 12px; border-top: 0; padding-top: 0; }
 .ai-assist textarea, .ai-debug textarea { width: 100%; box-sizing: border-box; }
 .ai-io { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ai-assist .row, .ai-debug .row { margin-bottom: 10px; flex-wrap: wrap; }
