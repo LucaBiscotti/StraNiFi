@@ -114,10 +114,14 @@ test('rami: RouteOnAttribute con relationship dinamica', () => {
   assert.deepEqual(conns(plan, 'Smista', 'Dopo')[0].rels, ['unmatched']);
   const toBranch = conns(plan, 'Smista', 'Ramo JSON')[0];
   assert.deepEqual(toBranch.rels, ['json']);
-  // il ramo sta accanto, sulla stessa riga: freccia dritta
+  // a due: il seguito a sinistra e il ramo a destra, sulla riga sotto, con Smista al centro sopra di loro
   assert.equal(toBranch.bends.length, 0);
-  assert.equal(comp(plan, 'Ramo JSON').position.y, comp(plan, 'Smista').position.y);
-  assert.ok(comp(plan, 'Ramo JSON').position.x > comp(plan, 'Smista').position.x);
+  const [s, dopo, ramo] = ['Smista', 'Dopo', 'Ramo JSON'].map((n) => comp(plan, n));
+  assert.equal(ramo.position.y, dopo.position.y, 'i due figli sulla stessa riga');
+  assert.ok(dopo.position.y > s.position.y, 'sotto al padre');
+  assert.ok(dopo.position.x < ramo.position.x, 'il seguito a sinistra, il ramo a destra');
+  assert.equal(s.position.x, (dopo.position.x + ramo.position.x) / 2, 'il padre al centro');
+  assert.equal(comp(plan, 'GenerateFlowFile').position.x, s.position.x, 'il tratto sopra resta dritto sul padre');
   // ogni catena ha il suo funnel di fine
   assert.equal(plan.components.filter((c) => c.name === 'fine').length, 2);
 });
@@ -239,6 +243,48 @@ test('le code girano al largo: nessuna passa sopra a un altro componente', async
   assert.ok(up.bends.length >= 2, 'il ritorno ad A ha le pieghe');
 });
 
+const noOverlap = async (plan: Plan) => {
+  const { DIM } = await import('../src/model/compile.ts');
+  const rs = plan.components.filter((c) => c.scope === '').map((c) => ({ n: c.name, x: c.position.x, y: c.position.y, ...DIM[c.kind] }));
+  for (const [i, a] of rs.entries())
+    for (const b of rs.slice(i + 1))
+      assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `"${a.n}" e "${b.n}" si sovrappongono`);
+};
+
+/** Un RouteOnAttribute con `n` rami (uno per regola) e un processor dopo. */
+const fan = (n: number) => {
+  const d = defaultDraft();
+  const route = proc('RouteOnAttribute', 'Smista');
+  for (let k = 1; k <= n; k++) {
+    route.extraRels.push(`r${k}`);
+    setRelTarget(route, `r${k}`, { kind: 'branch', branchUid: 'new' });
+    route.branches[k - 1].chain.push(proc('UpdateAttribute', `Ramo ${k}`));
+  }
+  d.chain = [proc('GenerateFlowFile'), route, proc('LogAttribute', 'Dopo')];
+  return compile(d, catalog);
+};
+
+test('diramazione a tre: sinistra, centro (il seguito) e destra, il padre sopra al centro', async () => {
+  const plan = fan(2);
+  const [s, a, dopo, b] = ['Smista', 'Ramo 1', 'Dopo', 'Ramo 2'].map((n) => comp(plan, n));
+  assert.ok(a.position.x < dopo.position.x && dopo.position.x < b.position.x, 'ordine: ramo, seguito, ramo');
+  assert.equal(new Set([a, dopo, b].map((c) => c.position.y)).size, 1, 'tutti sulla stessa riga');
+  assert.equal(s.position.x, dopo.position.x, 'il seguito dritto sotto al padre');
+  assert.equal(s.position.x, (a.position.x + b.position.x) / 2, 'il padre al centro');
+  await noOverlap(plan);
+});
+
+test('diramazione a quattro o più: i figli a ventaglio sulla riga sotto, il padre al centro', async () => {
+  const plan = fan(5);
+  const kids = plan.components.filter((c) => c.name.startsWith('Ramo ') || c.name === 'Dopo');
+  assert.equal(kids.length, 6);
+  assert.equal(new Set(kids.map((c) => c.position.y)).size, 1, 'tutti sulla stessa riga');
+  const xs = kids.map((c) => c.position.x).sort((x, y) => x - y);
+  assert.equal(comp(plan, 'Smista').position.x, (xs[0] + xs[xs.length - 1]) / 2, 'il padre al centro');
+  assert.ok(kids.every((c) => c.position.y > comp(plan, 'Smista').position.y), 'sotto al padre');
+  await noOverlap(plan);
+});
+
 const rowOfBranches = (endOfChain: StructureDraft['endOfChain']) => {
   const d = defaultDraft();
   d.endOfChain = endOfChain;
@@ -252,40 +298,20 @@ const rowOfBranches = (endOfChain: StructureDraft['endOfChain']) => {
   return compile(d, catalog);
 };
 
-test('rami corti di processor in fila: stessa colonna a destra, non una scala in diagonale', async () => {
-  const { DIM } = await import('../src/model/compile.ts');
-  // come i gestori "Errori" di ogni processor che finiscono altrove: un solo componente per ramo
-  const plan = rowOfBranches('terminate');
-  const xs = [1, 2, 3, 4].map((i) => comp(plan, `Errori ${i}`).position.x);
-  assert.equal(new Set(xs).size, 1, `i rami devono stare nella stessa colonna: ${xs.join(', ')}`);
-  assert.ok(xs[0] > comp(plan, 'Passo 1').position.x, 'i rami stanno a destra della catena');
-  for (let i = 1; i < 4; i++)
-    assert.ok(comp(plan, `Errori ${i + 1}`).position.y > comp(plan, `Errori ${i}`).position.y, 'i rami scendono con la catena');
-  // nessun componente sopra un altro
-  const rs = plan.components.map((c) => ({ n: c.name, x: c.position.x, y: c.position.y, ...DIM[c.kind] }));
-  for (const [i, a] of rs.entries())
-    for (const b of rs.slice(i + 1))
-      assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `"${a.n}" e "${b.n}" si sovrappongono`);
-  // ogni ramo sta sulla riga del suo processor, con la freccia dritta
-  for (let i = 1; i <= 4; i++) {
-    assert.equal(comp(plan, `Errori ${i}`).position.y, comp(plan, `Passo ${i}`).position.y, `riga del ramo ${i}`);
-    assert.deepEqual(conns(plan, `Passo ${i}`, `Errori ${i}`)[0].bends, [], `freccia del ramo ${i}`);
+test('diramazioni una dentro l\'altra: ogni ramo sotto al suo processor, niente sovrapposizioni', async () => {
+  for (const end of ['terminate', 'funnel'] as const) {
+    const plan = rowOfBranches(end);
+    for (let i = 1; i <= 4; i++) {
+      const p = comp(plan, `Passo ${i}`);
+      const e = comp(plan, `Errori ${i}`);
+      assert.ok(e.position.y > p.position.y, `ramo ${i} sotto al suo processor`);
+      assert.ok(e.position.x >= p.position.x, `ramo ${i} a destra (o dritto sotto)`);
+    }
+    await noOverlap(plan);
   }
 });
 
-test('rami di due righe (con il funnel di fine): riusano le colonne libere, senza sovrapporsi', async () => {
-  const { DIM } = await import('../src/model/compile.ts');
-  const plan = rowOfBranches('funnel');
-  const xs = [1, 2, 3, 4].map((i) => comp(plan, `Errori ${i}`).position.x);
-  assert.ok(new Set(xs).size < 4, `le colonne si riusano: ${xs.join(', ')}`);
-  assert.equal(xs[0], xs[2], 'il terzo ramo torna nella prima colonna');
-  const rs = plan.components.map((c) => ({ n: c.name, x: c.position.x, y: c.position.y, ...DIM[c.kind] }));
-  for (const [i, a] of rs.entries())
-    for (const b of rs.slice(i + 1))
-      assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `"${a.n}" e "${b.n}" si sovrappongono`);
-});
-
-test('rami lunghi: un ramo che occupa ancora la colonna sposta il successivo più a destra', async () => {
+test('rami lunghi: il seguito e il ramo non si sovrappongono', async () => {
   const d = defaultDraft();
   const a = proc('PutFile', 'A');
   setRelTarget(a, 'failure', { kind: 'branch', branchUid: 'new' });
@@ -295,7 +321,8 @@ test('rami lunghi: un ramo che occupa ancora la colonna sposta il successivo pi�
   b.branches[0].chain.push(proc('UpdateAttribute', 'Corto'));
   d.chain = [proc('GenerateFlowFile'), a, b];
   const plan = compile(d, catalog);
-  assert.ok(comp(plan, 'Corto').position.x > comp(plan, 'Lungo 1').position.x, 'il ramo di B non può stare sotto quello di A');
+  assert.ok(comp(plan, 'Corto').position.x < comp(plan, 'Lungo 1').position.x, 'il ramo di B sta sotto al seguito di A, a sinistra del ramo di A');
+  await noOverlap(plan);
 });
 
 test('porte di uscita: tutte in basso, sotto al resto del flusso', () => {

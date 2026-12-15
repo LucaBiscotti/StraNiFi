@@ -181,7 +181,10 @@ Lo schema in cima all'editor mostra chi arriva a quale componente, tappa per tap
   Le azioni partono **subito su NiFi**, senza passare dalla bozza e dall'anteprima. Gli errori dei singoli
   processor (es. "non valido, NiFi non lo avvia") vengono elencati.
 - **⟲ Riallinea** mette in ordine sul canvas di NiFi i componenti del flusso, come se fossero appena stati creati. Le porte di uscita
-  vanno tutte in basso, su un'unica riga sotto al resto del gruppo.
+  vanno tutte in basso, su un'unica riga sotto al resto del gruppo. Dove il flusso si dirama (un processor con dei rami o un funnel con
+  uscite in più) prende la forma di un albero: i figli stanno affiancati sulla riga sotto e il nodo è centrato sopra
+  di loro. Con due figli, uno a sinistra e uno a destra; con tre, sinistra, centro e destra; con quattro o più, a
+  ventaglio. Il seguito della catena principale prende il posto più centrale.
 - **⇤ Sinistra, ⇔ Centro, ⤒ Alto, ↔ / ↕ Distribuisci** (solo con un flusso già su NiFi) agiscono sulla selezione del
   canvas di NiFi: allineano o distribuiscono i componenti selezionati (la distribuzione richiede almeno 3) e cambiano
   solo le posizioni.

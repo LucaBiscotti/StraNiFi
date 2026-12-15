@@ -233,19 +233,22 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
   ) => {
     const st: ScopeState = { scope, userY: new Map(), minCol: 0 };
     const PORT = DIM['input-port'];
-    const mainCol = leftColsOf(chain);
     // Le porte del livello più alto sono quelle del process group legato (solo se l'import le ha lette).
     const owner = scope || ROOT;
     const portsHere = !!scope || !!draft.ports;
     const lanePorts = portsHere ? lanes.filter((l) => l.port !== undefined) : [];
+    let entry: PlanComponent | undefined;
     if (entryKey) {
-      add({ key: entryKey, scope, kind: 'input-port', name: entryName, position: { x: colX(mainCol) - PORT.w / 2, y: 0 } });
+      // In orizzontale va sopra la testa della catena: si sa dopo averla impaginata.
+      entry = add({ key: entryKey, scope, kind: 'input-port', name: entryName, position: { x: 0, y: 0 } });
       const head = chain.length ? { kind: 'key' as const, key: inKey(chain[0]) } : exitTarget(chainId, exit);
       if (head.kind === 'key') connect(scope, entryKey, head.key, []);
     }
     // Le porte di ingresso stanno tutte sulla prima riga, sopra la loro catena.
     const top = entryKey || lanePorts.length ? PORT.h + GAP : 0;
-    let nextCol = doChain(chain, st, chainId, 0, top, exit, !!entryKey).cols;
+    const main = doChain(chain, st, chainId, 0, top, exit, !!entryKey);
+    if (entry) entry.position = { x: colX(main.mainCol) - PORT.w / 2, y: 0 };
+    let nextCol = main.cols;
     // Altri ingressi: affiancati a destra, partono dalla stessa altezza.
     for (const lane of lanes) {
       const fromPort = portsHere && lane.port !== undefined;
@@ -311,60 +314,21 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
     }
   };
 
-  /**
-   * Avvicina un ramo appena impaginato (componenti e connessioni aggiunti dopo `mark`, nel suo scope) alla catena.
-   * Il ramo nasce in colonne nuove (`atCol`), una riga sotto il processor. Prova, da `firstCol` verso destra, la
-   * prima colonna in cui il ramo non tocca niente di già impaginato: prima sulla stessa riga del processor (`up`:
-   * sale di `rise`), poi una riga sotto, con lo spazio per il collegamento dalla riga del processor (`rowY`).
-   * Senza, ogni ramo corto aprirebbe una colonna in più e i rami scenderebbero a scala in diagonale.
-   */
-  const packBranch = (
-    mark: { c: number; k: number },
-    st: ScopeState,
-    rowY: number,
-    rise: number,
-    firstCol: number,
-    atCol: number,
-  ): { cols: number; up: boolean } => {
-    const mine = plan.components.slice(mark.c).filter((c) => c.scope === st.scope);
-    if (!mine.length) return { cols: 0, up: false };
-    const rectOf = (c: PlanComponent): Rect => ({ x: c.position.x, y: c.position.y, ...DIM[c.kind] });
-    const rs = mine.map(rectOf);
-    const box = {
-      x: Math.min(...rs.map((r) => r.x)),
-      y: Math.min(...rs.map((r) => r.y)),
-      r: Math.max(...rs.map((r) => r.x + r.w)),
-      b: Math.max(...rs.map((r) => r.y + r.h)),
-    };
-    const others = plan.components.slice(0, mark.c).filter((c) => c.scope === st.scope).map(rectOf);
-    const M = 40; // margine: le etichette delle code
-    // Il collegamento parte orizzontale dalla riga del processor: anche quel tratto deve essere libero.
-    const from = colX(firstCol - 1) + DIM.processor.w / 2;
-    const free = (dx: number, dy: number, top: number) =>
-      others.every(
-        (o) =>
-          (o.x + o.w + M <= box.x + dx || o.x - M >= box.r + dx || o.y + o.h + M <= top || o.y - M >= box.b + dy) &&
-          (o.x + o.w <= from || o.x >= box.x + dx || o.y + o.h <= rowY || o.y >= rowY + rise - GAP),
-      );
-    for (let col = firstCol; col <= atCol; col++) {
-      const dx = colX(col) - colX(atCol);
-      const up = free(dx, -rise, box.y - rise);
-      if (!up && (col === atCol || !free(dx, 0, Math.min(rowY, box.y)))) continue;
-      const dy = up ? -rise : 0;
-      if (!dx && !dy) break;
-      for (const c of mine) {
-        c.position = { x: c.position.x + dx, y: c.position.y + dy };
-        const uy = st.userY.get(c.key);
-        if (uy !== undefined && !c.handler) st.userY.set(c.key, uy + dy);
-      }
-      for (const c of plan.connections.slice(mark.k))
-        if (c.scope === st.scope) c.bends = c.bends.map((p) => ({ x: p.x + dx, y: p.y + dy }));
-      return { cols: atCol - col, up };
-    }
-    return { cols: 0, up: false };
+  /** Sposta orizzontalmente i componenti (e le pieghe delle code) di uno scope aggiunti da `mark` in poi. */
+  const shiftSince = (mark: { c: number; k: number }, scope: string, dx: number, until?: { c: number; k: number }) => {
+    if (!dx) return;
+    for (const c of plan.components.slice(mark.c, until?.c)) if (c.scope === scope) c.position = { x: c.position.x + dx, y: c.position.y };
+    for (const c of plan.connections.slice(mark.k, until?.k)) if (c.scope === scope) c.bends = c.bends.map((p) => ({ x: p.x + dx, y: p.y }));
   };
 
-  /** Impagina e collega una catena. Ritorna le colonne occupate e la colonna principale. */
+  /**
+   * Impagina e collega una catena. Ritorna le colonne occupate e la colonna principale (anche frazionaria: un nodo
+   * con dei rami sta al centro sopra i suoi figli).
+   *
+   * A forma di albero: la catena scende dritta fino al primo nodo con dei rami; lì i figli (il seguito della catena
+   * e ogni ramo) si affiancano sulla riga sotto, il seguito nel posto più centrale, e il tratto sopra si centra su
+   * di loro. Con due figli uno a sinistra e uno a destra, con tre sinistra, centro e destra, e così via.
+   */
   const doChain = (
     chain: FlowNode[],
     st: ScopeState,
@@ -374,12 +338,17 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
     exit: Exit,
     hasIncoming: boolean,
   ): { cols: number; mainCol: number } => {
-    const left = leftColsOf(chain);
+    // Il tratto fino al primo nodo con dei rami (compreso); il resto lo impagina un figlio.
+    const split = chain.findIndex((n) => (n.kind === 'processor' && n.branches.length > 0) || (n.kind === 'funnel' && (n.branches?.length ?? 0) > 0));
+    const seg = split < 0 ? chain : chain.slice(0, split + 1);
+    const left = leftColsOf(seg);
     const mainCol = startCol + left;
     st.minCol = Math.min(st.minCol, startCol);
-    let nextCol = mainCol + 1;
     let y = top;
     const cx = colX(mainCol);
+    const segMark = { c: plan.components.length, k: plan.connections.length };
+    /** Rami del nodo che divide la catena: collegati subito, impaginati dopo il tratto. */
+    let fork: Branch[] = [];
 
     const after = (i: number): Target => (i + 1 < chain.length ? { kind: 'key', key: inKey(chain[i + 1]) } : exitTarget(chainId, exit));
     /** Dove va il "dopo" di un funnel o di un gruppo: un funnel in fondo chiude la catena, a meno di un "vai a". */
@@ -390,24 +359,18 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
       return after(i);
     };
 
-    /** Rami di un nodo: ognuno nella prima colonna libera a destra (vedi packBranch). */
-    const layBranches = (branches: Branch[], rowY: number, rowH: number, cy: number, link: (b: Branch, head: Target, bend: Position[]) => void) => {
+    /** Collega i rami di un nodo alla loro testa; la posizione la decide l'albero (vedi sotto). */
+    const linkBranches = (branches: Branch[], link: (b: Branch, head: Target) => void) => {
       for (const b of branches) {
         const head: Target = b.chain.length ? { kind: 'key', key: inKey(b.chain[0]) } : exitTarget(b.uid, { kind: 'policy' });
         // Ramo vuoto: il funnel di fine va prenotato prima di impaginare la catena.
         if (head.kind === 'key' && !b.chain.length && (b.rels.length || b.copy)) endNeeded.add(head.key);
-        // Impagina il ramo in colonne nuove, poi lo sposta nella prima colonna a destra della catena dove c'è
-        // posto: senza, ogni ramo corto aprirebbe una colonna in più e i rami scenderebbero a scala in diagonale.
-        const mark = { c: plan.components.length, k: plan.connections.length };
-        const r = doChain(b.chain, st, b.uid, nextCol, rowY + rowH + GAP, { kind: 'policy' }, true);
-        const moved = packBranch(mark, st, rowY, rowH + GAP, mainCol + 1, nextCol);
-        // Sulla stessa riga del processor la freccia è dritta: niente piega.
-        link(b, head, moved.up ? [] : [{ x: colX(r.mainCol - moved.cols), y: cy }]);
-        nextCol = Math.max(nextCol, nextCol - moved.cols + r.cols);
+        link(b, head);
       }
+      fork = branches;
     };
 
-    chain.forEach((node, i) => {
+    seg.forEach((node, i) => {
       const isLast = i === chain.length - 1;
       const fed = i > 0 || hasIncoming;
 
@@ -417,8 +380,8 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
         const t = afterPlain(node, i);
         if (t.kind === 'key') connect(st.scope, node.uid, t.key, []);
         // Uscite in più: il funnel manda una copia di tutto a ogni ramo.
-        layBranches(node.branches ?? [], y, d.h, y + d.h / 2, (_b, head, bend) => {
-          if (head.kind === 'key') connect(st.scope, node.uid, head.key, [], bend);
+        linkBranches(node.branches ?? [], (_b, head) => {
+          if (head.kind === 'key') connect(st.scope, node.uid, head.key, []);
         });
         y += d.h + GAP;
         return;
@@ -546,9 +509,9 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
       if (!node.mainRels.length && !isLast) warn(`"${node.name}" non ha relationship verso il nodo successivo.`);
 
       // Rami (anche le uscite in più, che ricevono una copia).
-      layBranches(node.branches, y, d.h, cy, (b, head, bend) => {
+      linkBranches(node.branches, (b, head) => {
         if (!b.rels.length) warn(`Un ramo di "${node.name}" non ha relationship assegnate.`);
-        for (const rel of b.rels.filter((x) => rels.includes(x))) route(rel, head, bend);
+        for (const rel of b.rels.filter((x) => rels.includes(x))) route(rel, head);
       });
 
       // Una relationship collegata da qualche parte (es. a un'uscita in più) non è né terminata né aperta.
@@ -560,15 +523,41 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
       y += d.h + GAP;
     });
 
-    // Fine catena: funnel o porta di uscita, solo se qualcuno ci arriva.
     const end = exit.kind === 'port' ? exit.key : endKey(chainId);
-    if (endNeeded.has(end)) {
-      const kind: ComponentKind = exit.kind === 'port' ? 'output-port' : 'funnel';
-      const d = DIM[kind];
-      add({ key: end, scope: st.scope, kind, name: exit.kind === 'port' ? 'out' : 'fine', position: { x: cx - d.w / 2, y } });
+    if (split < 0) {
+      // Fine catena: funnel o porta di uscita, solo se qualcuno ci arriva.
+      if (endNeeded.has(end)) {
+        const kind: ComponentKind = exit.kind === 'port' ? 'output-port' : 'funnel';
+        const d = DIM[kind];
+        add({ key: end, scope: st.scope, kind, name: exit.kind === 'port' ? 'out' : 'fine', position: { x: cx - d.w / 2, y } });
+      }
+      return { cols: mainCol + 1 - startCol, mainCol };
     }
 
-    return { cols: nextCol - startCol, mainCol };
+    // ---- diramazione: i figli affiancati sulla riga sotto, il tratto sopra centrato su di loro
+    const rest = chain.slice(split + 1);
+    type Child = { chain: FlowNode[]; id: string; exit: Exit };
+    const kids: Child[] = fork.map((b) => ({ chain: b.chain, id: b.uid, exit: { kind: 'policy' } }));
+    // Il seguito della catena (o la sua fine) nel posto più centrale.
+    if (rest.length || endNeeded.has(end)) kids.splice(Math.floor(kids.length / 2), 0, { chain: rest, id: chainId, exit });
+    const segEnd = { c: plan.components.length, k: plan.connections.length };
+    let col = startCol;
+    const mains: number[] = [];
+    for (const k of kids) {
+      const r = doChain(k.chain, st, k.id, col, y, k.exit, true);
+      mains.push(r.mainCol);
+      col += r.cols;
+    }
+    let center = mains.length ? (mains[0] + mains[mains.length - 1]) / 2 : mainCol;
+    // I gestori a sinistra del tratto non devono uscire dalle colonne della catena: se serve, i figli vanno a destra.
+    if (center < mainCol) {
+      const pad = Math.ceil(mainCol - center);
+      shiftSince(segEnd, st.scope, colX(pad));
+      center += pad;
+      col += pad;
+    }
+    shiftSince(segMark, st.scope, colX(center) - colX(mainCol), segEnd);
+    return { cols: Math.max(col, Math.ceil(center) + 1) - startCol, mainCol: center };
   };
 
   if (!draft.chain.length && !draft.lanes.length) warn('La bozza è vuota: aggiungi almeno un processor.');

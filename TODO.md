@@ -82,6 +82,7 @@
   - [x] Life: copia property e scheduling da un processor che esiste già su NiFi (qualunque process group)
   - [x] Structure: aggiungi alla catena la copia di un processor che esiste già su NiFi
   - [x] Riallinea: porte di uscita tutte in basso
+  - [x] Riallinea: diramazioni ad albero (figli affiancati sotto, padre centrato)
   - [x] Highway: property del singolo processor modificabili per il test (e salvabili nel processor)
   - [x] Highway: in cima alla lista gli ultimi n processor provati (n nelle impostazioni)
   - [x] Firefox (Manifest V3 con `browser_specific_settings`, `npm run test:firefox`)

@@ -230,7 +230,10 @@ componente che esiste già su NiFi.
 
 - colonne larghe 640 px; la catena principale scende in verticale, 110 px tra un componente e l'altro;
 - a sinistra della catena le tappe "uno per processor" dei gestori, sulla riga del loro processor;
-- a destra i rami: ognuno nella prima colonna libera, sulla riga del suo processor se c'è posto (freccia dritta), altrimenti una riga sotto; un ramo che occupa ancora una colonna spinge il successivo più a destra. Poi le lane;
+- i rami ad albero: la catena scende dritta fino al primo nodo (processor o funnel) con dei rami; lì i figli (il seguito
+  della catena e ogni ramo) si affiancano sulla riga sotto, il seguito nel posto più centrale, e il tratto sopra si
+  centra su di loro (`mainCol` può essere frazionario). Se i gestori a sinistra del tratto uscirebbero dalle sue
+  colonne, i figli si spostano a destra. Poi le lane;
 - più a sinistra di tutto le tappe condivise o a gruppi, una colonna per tappa, all'altezza media di chi le usa;
 - alla fine `routeConnections` aggiunge le pieghe alle connessioni che passerebbero sopra a un componente
   (`route.ts`: prova percorsi con una, due o tre pieghe lungo i corridoi tra colonne e righe; se non ne trova uno
