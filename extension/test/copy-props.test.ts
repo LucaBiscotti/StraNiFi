@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CatalogLike, PropDesc } from '../src/nifi/catalog.ts';
-import { copyKeys, copyProps, sameTypeTargets } from '../src/model/copy-props.ts';
+import { copyAllFromNifi, copyFromNifi, copyKeys, copyProps, nifiCopyKeys, nifiProcOf, procsOfStatus, sameTypeTargets } from '../src/model/copy-props.ts';
 import { defaultDraft, newProcessorNode, type ProcessorNode, type StructureDraft } from '../src/model/structure.ts';
 
 const desc = (name: string, o: Partial<PropDesc> = {}): PropDesc => ({ name, displayName: name, required: false, sensitive: false, ...o });
@@ -61,4 +61,84 @@ test('copyProps: sorgente sconosciuto o senza quella property non scrive niente'
   assert.equal(copyProps(d, catalog, 'inesistente', [other.uid], ['URL']), 0);
   assert.equal(copyProps(d, catalog, src.uid, [other.uid], ['Timeout']), 0);
   assert.deepEqual(other.properties, {});
+});
+
+test('procsOfStatus: processor di tutti i gruppi con il percorso', () => {
+  const status = {
+    processGroupStatus: {
+      aggregateSnapshot: {
+        name: 'NiFi Flow',
+        processorStatusSnapshots: [{ processorStatusSnapshot: { id: 'p1', name: 'Radice', type: 'Invoke' } }],
+        processGroupStatusSnapshots: [
+          {
+            processGroupStatusSnapshot: {
+              name: 'A',
+              processorStatusSnapshots: [],
+              processGroupStatusSnapshots: [
+                { processGroupStatusSnapshot: { name: 'B', processorStatusSnapshots: [{ processorStatusSnapshot: { id: 'p2', name: 'Dentro', type: 'Log' } }] } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  };
+  assert.deepEqual(procsOfStatus(status), [
+    { id: 'p1', name: 'Radice', type: 'Invoke', path: [] },
+    { id: 'p2', name: 'Dentro', type: 'Log', path: ['A', 'B'] },
+  ]);
+});
+
+test('copyFromNifi: copia property e scheduling, salta le sensibili, null torna al default', () => {
+  const src = nifiProcOf({
+    component: {
+      id: 'x',
+      name: 'Su NiFi',
+      type: 'Invoke',
+      config: {
+        properties: { URL: 'https://nifi', Token: '********', Extra: 'dinamica', Vecchia: null },
+        descriptors: { Token: { sensitive: true } },
+        schedulingStrategy: 'TIMER_DRIVEN',
+        schedulingPeriod: '5 min',
+        concurrentlySchedulableTaskCount: 3,
+      },
+    },
+  })!;
+  assert.ok(src, 'il processor si legge');
+  assert.equal(nifiProcOf({ id: 'x' }), undefined, 'senza permessi non si legge');
+  const tgt = proc('T', 'Invoke', { URL: 'vecchio', Vecchia: 'tolta' });
+  const keys = nifiCopyKeys(src, tgt, catalog);
+  assert.deepEqual(
+    keys.map((k) => [k.key, k.value, k.sensitive, k.same]),
+    [
+      ['URL', 'https://nifi', false, false],
+      ['Token', '********', true, false],
+      ['Extra', 'dinamica', false, false],
+      ['Vecchia', undefined, false, false],
+    ],
+  );
+  const n = copyFromNifi(tgt, src, catalog, keys.map((k) => k.key), true);
+  assert.equal(n, 4, 'tre property più lo scheduling');
+  assert.deepEqual(tgt.properties, { URL: 'https://nifi', Extra: 'dinamica' });
+  assert.deepEqual(tgt.scheduling, { strategy: 'TIMER_DRIVEN', period: '5 min', concurrentTasks: 3 });
+  assert.equal(tgt.schedulingTouched, true);
+  assert.ok(tgt.touched?.includes('Vecchia'), 'anche la property tolta va scritta su NiFi');
+  assert.equal(copyFromNifi(tgt, src, catalog, ['URL'], true), 0, 'la seconda volta non cambia niente');
+});
+
+test('copyAllFromNifi: il nuovo processor prende property, scheduling e relationship dinamiche', () => {
+  const src = nifiProcOf({
+    component: {
+      id: 'r',
+      name: 'Smista',
+      type: 'Invoke',
+      relationships: [{ name: 'grandi' }, { name: 'piccoli' }],
+      config: { properties: { URL: 'https://x', Token: '********', grandi: '${size:gt(10)}', piccoli: '${size:le(10)}' }, descriptors: { Token: { sensitive: true } }, schedulingPeriod: '1 min' },
+    },
+  })!;
+  const n = proc('Nuovo', 'Invoke', {});
+  copyAllFromNifi(n, src, catalog);
+  assert.deepEqual(n.properties, { URL: 'https://x', grandi: '${size:gt(10)}', piccoli: '${size:le(10)}' }, 'tutto tranne la sensibile');
+  assert.deepEqual(n.extraRels, ['grandi', 'piccoli'], 'relationship dinamiche (il catalogo finto non ne ha di base)');
+  assert.equal(n.scheduling?.period, '1 min');
 });

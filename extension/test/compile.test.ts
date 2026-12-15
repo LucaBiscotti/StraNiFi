@@ -297,3 +297,16 @@ test('rami lunghi: un ramo che occupa ancora la colonna sposta il successivo pi�
   const plan = compile(d, catalog);
   assert.ok(comp(plan, 'Corto').position.x > comp(plan, 'Lungo 1').position.x, 'il ramo di B non può stare sotto quello di A');
 });
+
+test('porte di uscita: tutte in basso, sotto al resto del flusso', () => {
+  const d = defaultDraft();
+  d.ports = { in: 'in', outs: [{ uid: 'x1', name: 'errori' }, { uid: 'x2', name: 'scarti' }] };
+  d.chain.push(proc('UpdateAttribute', 'Uno'), proc('UpdateAttribute', 'Due'), proc('LogAttribute', 'Tre'));
+  const plan = compile(d, catalog);
+  const outs = plan.components.filter((c) => c.scope === '' && c.kind === 'output-port');
+  assert.equal(outs.length, 2, 'le due porte di uscita ci sono');
+  const rest = plan.components.filter((c) => c.scope === '' && c.kind !== 'output-port');
+  const bottom = Math.max(...rest.map((c) => c.position.y));
+  for (const o of outs) assert.ok(o.position.y > bottom, `«${o.name}» sta sotto a tutto`);
+  assert.equal(new Set(outs.map((o) => o.position.y)).size, 1, 'tutte sulla stessa riga');
+});

@@ -37,6 +37,7 @@ import { alignCanvas, ALIGN_LABEL, ALIGN_SHORT, type AlignMode } from '../../mod
 import { fetchRunStates, type ShownState } from '../../nifi/run-state.ts';
 import { saveSettings, useSettings } from '../../settings.ts';
 import { TypePicker, type PickResult } from '../TypePicker.tsx';
+import { copyAllFromNifi, nifiProcOf, type NifiProc } from '../../model/copy-props.ts';
 import { BranchWires, ScopeView } from './ChainView.tsx';
 import { FlowPanel, SelectionPanel, type PickerRequest, type Update } from './Panels.tsx';
 
@@ -231,6 +232,22 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
     setPicker(null);
     // Catalogo di riserva: le relationship del tipo servono già per inserirlo.
     let cat = catalog;
+    // Copia di un processor che esiste su NiFi: se ne legge la configurazione, poi si inserisce come un tipo scelto.
+    let copied: NifiProc | undefined;
+    if (r.kind === 'copy') {
+      try {
+        copied = nifiProcOf(await api.get(`/processors/${r.ref.id}`));
+      } catch (e) {
+        alert(`Impossibile leggere il processor «${r.ref.name}»: ${(e as Error).message}`);
+        return;
+      }
+      const def = copied && cat.processor({ type: copied.type, bundle: copied.bundle });
+      if (!copied || !def) {
+        alert(copied ? `Il tipo ${shortType(copied.type)} non è nel catalogo di NiFi.` : 'Non hai il permesso di leggere questo processor.');
+        return;
+      }
+      r = { kind: 'processor', def };
+    }
     if (r.kind === 'processor' && r.def.pending) {
       cat = await withDetailsFor(catalog, [r.def]);
       r = { kind: 'processor', def: cat.processor(r.def) ?? r.def };
@@ -243,7 +260,9 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
         let node: FlowNode;
         if (r.kind === 'processor') {
           const ref = { type: r.def.type, bundle: r.def.bundle };
-          node = newProcessorNode(ref, r.def.relationships.map((x) => x.name), uniqueName(d, r.def.shortName));
+          const p = newProcessorNode(ref, r.def.relationships.map((x) => x.name), uniqueName(d, copied?.name || r.def.shortName));
+          if (copied) copyAllFromNifi(p, copied, cat);
+          node = p;
         } else if (r.kind === 'funnel') node = { uid: newId(), kind: 'funnel', name: uniqueName(d, 'Funnel') };
         else node = newGroupNode(uniqueName(d, 'Gruppo'));
         // Il nodo prima (es. l'ultimo di un flusso importato) potrebbe non avere relationship principali:
@@ -561,6 +580,7 @@ Cambiano solo le posizioni.`)) return;
           title={pickerTitle}
           allowFunnel={picker.for !== 'retype'}
           allowGroup={picker.for === 'insert'}
+          copyFrom={picker.for === 'insert' ? api : undefined}
           onPick={onPick}
           onClose={() => {
             setPicker(null);

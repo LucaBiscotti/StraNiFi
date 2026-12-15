@@ -667,6 +667,11 @@ aside.attrs.wide { width: min(55vw, 900px); }
 .align-tools { display: inline-flex; gap: 4px; }
 .copy-props { margin-top: 16px; border-top: 1px solid var(--line, #eee); padding-top: 8px; }
 .copy-props .check { display: block; margin: 2px 0; font-size: 12px; }
+.copy-nifi-list { list-style: none; margin: 6px 0; padding: 0; max-height: 220px; overflow: auto; font-size: 12px; }
+.copy-nifi-list li { padding: 3px 6px; cursor: pointer; border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy-nifi-list li:hover { background: #e6f2f2; }
+.picker .copy-nifi-list { max-height: 45vh; margin-top: 8px; }
+.copy-nifi-list li .b { color: var(--muted); font-size: 11px; margin-left: 8px; }
 .state-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .state-tabs { display: flex; gap: 6px; margin-top: 10px; }
 .state-filters { display: flex; gap: 8px; align-items: center; margin-top: 8px; }

@@ -37,6 +37,12 @@ ricerca. I processor si mettono in colonna e si collegano da soli con la relatio
 `success`). Il **+** tra due nodi inserisce lì in mezzo. Oltre ai processor si possono aggiungere **Funnel** e
 **Process Group**.
 
+**Copiare un processor che esiste già.** In cima all'elenco dei tipi c'è **Copia un processor da NiFi…**: elenca i
+processor di tutti i process group di NiFi, con tipo e percorso, e si cercano per nome, tipo o gruppo. Il processor
+scelto entra nella catena con lo stesso nome, tipo, property, scheduling e relationship dinamiche. Le property
+sensibili non escono da NiFi e vanno reinserite a mano in Life. Su NiFi nasce un processor nuovo: l'originale non si
+tocca.
+
 **Cercare.** **Ctrl+F** (⌘F sul Mac) apre la ricerca di processor e process group per nome o tipo: frecce e
 **Invio** scelgono, e il disegno apre i gruppi che lo contengono, seleziona il nodo e ci scorre sopra. Funziona
 allo stesso modo in Life, dove apre il processor o il gruppo trovato.
@@ -174,7 +180,8 @@ Lo schema in cima all'editor mostra chi arriva a quale componente, tappa per tap
 
   Le azioni partono **subito su NiFi**, senza passare dalla bozza e dall'anteprima. Gli errori dei singoli
   processor (es. "non valido, NiFi non lo avvia") vengono elencati.
-- **⟲ Riallinea** mette in ordine sul canvas di NiFi i componenti del flusso, come se fossero appena stati creati.
+- **⟲ Riallinea** mette in ordine sul canvas di NiFi i componenti del flusso, come se fossero appena stati creati. Le porte di uscita
+  vanno tutte in basso, su un'unica riga sotto al resto del gruppo.
 - **⇤ Sinistra, ⇔ Centro, ⤒ Alto, ↔ / ↕ Distribuisci** (solo con un flusso già su NiFi) agiscono sulla selezione del
   canvas di NiFi: allineano o distribuiscono i componenti selezionati (la distribuzione richiede almeno 3) e cambiano
   solo le posizioni.
@@ -296,6 +303,12 @@ vengono passati nell'indirizzo. Non usarlo con dati riservati (vedi [sicurezza.m
 **Copia configurazione.** Sotto la lista dei processor c'è "Copia da «…»": si sceglie il processor sorgente, poi su
 quelli dello stesso tipo si incollano le property scelte. Le sensibili non si copiano mai e le property già uguali
 non compaiono. Il sorgente resta scelto mentre si passa ad altri processor.
+
+**Copia da un processor su NiFi.** Subito sotto, "Cerca su NiFi" elenca i processor dello stesso tipo che esistono
+già su NiFi, in qualunque process group, con il percorso dei gruppi. Si filtrano per nome o gruppo. Scelto uno, si
+spuntano le property da prendere e, se serve, scheduling e concorrenza. Poi "Copia su «…»" le scrive sul processor
+della bozza; su NiFi vanno con la sincronizzazione. Le property sensibili non escono da NiFi: vanno reinserite a mano.
+Una property che sul sorgente è al default torna al default anche sul processor della bozza.
 
 ### 1.7 Boring stuff
 

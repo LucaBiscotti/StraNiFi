@@ -257,7 +257,7 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
       }
       nextCol += r.cols;
     }
-    // Porte di uscita in più: in fila a destra, sulla prima riga.
+    // Porte di uscita in più: in fila a destra (in basso, vedi sotto).
     for (const x of outs) {
       add({ key: exitPortKey({ uid: owner }, x), scope, kind: 'output-port', name: x.name || 'out', position: { x: colX(nextCol) - PORT.w / 2, y: 0 } });
       nextCol++;
@@ -298,6 +298,16 @@ export function compile(draft: StructureDraft, catalog: CatalogLike): Plan {
       if (!t || !to) continue;
       const k = sink.stages.length - 1;
       for (const cls of t.classes[k]) connect(scope, stageKey(scope, sink, k, cls), to, forwardRels(sink.stages[k], catalog));
+    }
+
+    // Le porte di uscita stanno tutte in basso, su un'unica riga sotto a tutto il resto del gruppo.
+    const here = plan.components.filter((c) => c.scope === scope);
+    const outPorts = here.filter((c) => c.kind === 'output-port');
+    const rest = here.filter((c) => c.kind !== 'output-port');
+    if (outPorts.length && rest.length) {
+      const bottom = Math.max(...rest.map((c) => c.position.y + DIM[c.kind].h));
+      const y = Math.max(bottom + GAP, ...outPorts.map((c) => c.position.y));
+      for (const p of outPorts) p.position = { x: p.position.x, y };
     }
   };
 

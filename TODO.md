@@ -79,6 +79,9 @@
   - [x] Highway: suite di test salvate da rilanciare tutte insieme
   - [x] Highway ⏱ TEMPO: cronometro di un tratto dalla partenza al traguardo, fino all'ultimo flowfile (anche dopo uno split)
   - [x] Highway: chiudere la finestra non ferma il test (riquadro con avanzamento, Apri / Ferma; conferma prima di lasciare la pagina)
+  - [x] Life: copia property e scheduling da un processor che esiste già su NiFi (qualunque process group)
+  - [x] Structure: aggiungi alla catena la copia di un processor che esiste già su NiFi
+  - [x] Riallinea: porte di uscita tutte in basso
   - [x] Highway: property del singolo processor modificabili per il test (e salvabili nel processor)
   - [x] Highway: in cima alla lista gli ultimi n processor provati (n nelle impostazioni)
   - [x] Firefox (Manifest V3 con `browser_specific_settings`, `npm run test:firefox`)
