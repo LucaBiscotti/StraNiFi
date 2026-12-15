@@ -17,10 +17,13 @@ un'organizzazione. I riferimenti al codice sono relativi a `extension/`.
   impostazioni e preme **Invia a…**, o apre la chat di Claude, ChatGPT o Gemini con **Apri in…**.
 - Nessuna modifica a un flusso parte senza un'**anteprima confermata**. La sincronizzazione tocca solo i componenti
   legati alla bozza, si blocca su processor in esecuzione e code piene, e non riscrive mai le property sensibili.
+  Le impostazioni dei process group (parameter context compreso) cambiate in Life passano dalla stessa anteprima.
   L'unica eccezione voluta sono i servizi **a livello di controller** (Boring stuff → Livello controller): lì ogni
   pulsante agisce subito, come nell'interfaccia di NiFi.
 - **Highway esegue davvero i processor** (su una copia): chi scrive o legge da sistemi esterni lo fa anche durante il
-  test. È il rischio operativo più importante, vedi [5](#5-highway).
+  test. È il rischio operativo più importante, vedi [5](#5-highway). Il cronometro TEMPO **sui processor originali**
+  non usa una copia: manda gli esempi nel flusso vero, avvia (e poi riferma) i processor fermi del percorso, e chiede
+  conferma prima di partire.
 - Rischi aperti principali: i valori sensibili **scritti in StraNiFi** restano in chiaro nella bozza salvata, e i
   campioni di Highway presi da code vere possono contenere dati personali (vedi [7](#7-rischi-noti-e-raccomandazioni)).
 
@@ -105,7 +108,7 @@ sovrascrivere.
 | Dove | Chiave | Contenuto | Note |
 | --- | --- | --- | --- |
 | `chrome.storage.local` | `stranifi:draft:<origin>` | La bozza di Processor X: struttura, nomi, property, parametri, servizi, impostazioni delle code, id NiFi legati, JSON/testi di esempio degli editor di Life. | Una per istanza di NiFi. |
-| `chrome.storage.local` | `stranifi:highway:<origin>` | I test di Highway: campioni (contenuto e attributi, anche file binari in base64), property cambiate per il test, output atteso, percorso scelto. | I risultati dei test non vengono salvati, restano in memoria. |
+| `chrome.storage.local` | `stranifi:highway:<origin>` | I test di Highway: campioni (contenuto e attributi, anche file binari in base64), property cambiate per il test, output atteso, percorso scelto, valori dei parametri per il test (i sensibili no). | I risultati dei test non vengono salvati, restano in memoria. |
 | `chrome.storage.local` | `stranifi:settings` | Impostazioni: lingua, chiusura automatica, processor recenti, tempo massimo dei test, stato sui box, processor disabilitati nascosti; per nifAI come aprire la chat e indirizzo, modello e chiave del modello collegato. | La chiave (solo per un servizio interno che la chiede) è **in chiaro**, come il resto. |
 | `chrome.storage.local` | `stranifi:typedefs:<origin>` | Solo con il catalogo di riserva: descrizioni dei tipi lette da NiFi (property, relationship, scheduling di default). | Nessun dato del flusso: le stesse informazioni della documentazione dei componenti. |
 | `chrome.storage.local` | `stranifi:compare` | I process group salvati per **Confronta** (al massimo 20): nomi, tipi, property non sensibili, pianificazione, code e parametri non sensibili del contesto. | Una chiave sola per tutte le istanze, apposta: serve a confrontare DEV con PROD. Le property e i parametri sensibili non ci sono (NiFi li maschera). Si cancellano con ✕ accanto a ogni salvato. |

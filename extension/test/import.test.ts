@@ -410,3 +410,73 @@ test('gestore a tappe: uno per processor anche dopo (4 UpdateAttribute → 4 Put
   const { imported } = roundTrip(d);
   assert.deepEqual(imported.sinks[0].stages.map((x) => x.grouping), ['individual', 'individual']);
 });
+
+/** Un process group come quello di "Ingestion a blocchi": porta Input → processor in fila; i failure vanno a
+ * "Errori · <processor>" (uno per processor), poi a un funnel comune e alla porta di uscita OutLog. */
+function ingestionSnapshot(): Snapshot {
+  const comps: SnapComponent[] = [];
+  const conns: SnapConnection[] = [];
+  const ep = (id: string, type: string) => ({ id, groupId: 'g', type });
+  const link = (from: [string, string], to: [string, string], rels: string[]) =>
+    conns.push({ id: `c${conns.length}`, source: ep(...from), destination: ep(...to), rels, bends: [], queued: 0, settings: { ...DEFAULT_QUEUE } });
+  const processor = (id: string, name: string, short: string, y: number, autoTerminate: string[] = []): SnapComponent => ({
+    id,
+    kind: 'processor',
+    name,
+    type: P + short,
+    properties: {},
+    relationships: defs[short].map((r) => ({ name: r, autoTerminate: autoTerminate.includes(r) })),
+    scheduling: { strategy: 'TIMER_DRIVEN', period: '0 sec', concurrentTasks: 1 },
+    state: 'STOPPED',
+    position: { x: 0, y },
+    validationErrors: [],
+  });
+  comps.push({ id: 'in', kind: 'input-port', name: 'Input', position: { x: 0, y: -200 } });
+  comps.push({ id: 'out', kind: 'output-port', name: 'OutLog', position: { x: 1200, y: 100 } });
+  comps.push({ id: 'f', kind: 'funnel', name: 'Funnel', position: { x: 900, y: 100 } });
+  const names = ['Leggi', 'Scrivi', 'Dividi', 'Estrai'];
+  let prev: [string, string] = ['in', 'INPUT_PORT'];
+  names.forEach((n, i) => {
+    comps.push(processor(`p${i}`, n, 'PutFile', i * 200));
+    comps.push(processor(`e${i}`, `Errori · ${n}`, 'UpdateAttribute', i * 200));
+    link(prev, [`p${i}`, 'PROCESSOR'], i === 0 ? [] : ['success']);
+    link([`p${i}`, 'PROCESSOR'], [`e${i}`, 'PROCESSOR'], ['failure']);
+    link([`e${i}`, 'PROCESSOR'], ['f', 'FUNNEL'], ['success']);
+    prev = [`p${i}`, 'PROCESSOR'];
+  });
+  comps.push(processor('last', 'Smista', 'LogAttribute', 800, ['success']));
+  link(prev, ['last', 'PROCESSOR'], ['success']);
+  link(['f', 'FUNNEL'], ['out', 'OUTPUT_PORT'], []);
+  return { groupId: 'g', name: 'Ingestion', components: comps, connections: conns, children: {} };
+}
+
+test('import: porte del gruppo importato e gestore che finisce in una porta di uscita', () => {
+  const snap = ingestionSnapshot();
+  const { draft } = importSnapshot(snap, catalog, { nifiVersion: 'test' });
+
+  // le porte del gruppo entrano nella bozza
+  assert.equal(draft.ports?.in, 'Input');
+  assert.deepEqual(draft.ports?.outs?.map((x) => x.name), ['OutLog']);
+  // la catena è quella vera, senza rami: gli "Errori · …" e il funnel sono un gestore
+  assert.deepEqual(draft.chain.map((n) => n.name), ['Leggi', 'Scrivi', 'Dividi', 'Estrai', 'Smista']);
+  for (const n of draft.chain) assert.equal(n.kind === 'processor' ? n.branches.length : 0, 0, `${n.name} non ha rami`);
+  const sink = draft.sinks.find((s) => s.name === 'Errori')!;
+  assert.ok(sink, 'gestore Errori riconosciuto');
+  assert.deepEqual(sink.stages.map((st) => [st.handler.kind, st.grouping]), [['processor', 'individual'], ['funnel', 'shared']]);
+  assert.equal(sink.goto, draft.ports!.outs![0].uid, 'il gestore prosegue verso la porta OutLog');
+
+  // il piano della bozza importata è esattamente quello che c'è su NiFi: tutto legato, niente da creare
+  const plan = compile(draft, catalog);
+  assert.equal(plan.components.length, snap.components.length, 'stessi componenti');
+  for (const c of plan.components) assert.ok(draft.bindings[c.key], `componente non legato: ${c.key} (${c.name})`);
+  for (const c of plan.connections) assert.ok(draft.bindings[connKey(c)], `connessione non legata: ${connKey(c)}`);
+  const real = snap.connections.map((c) => `${c.source.id} -> ${c.destination.id} [${[...c.rels].sort().join(',')}]`).sort();
+  assert.deepEqual(wiring(plan, (k) => draft.bindings[k]), real, 'stesse connessioni di NiFi');
+});
+
+test('import: giro completo di una bozza con porte del gruppo e gestore verso la porta', () => {
+  const { draft } = importSnapshot(ingestionSnapshot(), catalog, { nifiVersion: 'test' });
+  const { imported } = roundTrip(draft);
+  assert.equal(imported.ports?.in, 'Input');
+  assert.ok(imported.sinks.find((s) => s.name === 'Errori')?.goto);
+});

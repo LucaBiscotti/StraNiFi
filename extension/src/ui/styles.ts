@@ -13,6 +13,14 @@ export const css = `
   position: fixed; inset: 0; z-index: 2147483000; background: rgba(0, 32, 33, .45);
   display: flex; align-items: center; justify-content: center;
 }
+.hw-bg {
+  position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; max-width: min(520px, 90vw);
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #fff; border-radius: 4px;
+  border-left: 4px solid var(--teal); box-shadow: 0 4px 16px rgba(0,0,0,.3); font-size: 13px;
+}
+.hw-bg.ok { border-left-color: #2e7d32; }
+.hw-bg.ko { border-left-color: #c62828; }
+.hw-bg .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dialog {
   width: min(1280px, 94vw); height: min(860px, 90vh); background: #fff; border-radius: 4px;
   box-shadow: 0 8px 32px rgba(0,0,0,.35); display: flex; flex-direction: column; overflow: hidden;
@@ -64,8 +72,11 @@ export const css = `
 .side { width: 380px; flex: none; border-left: 1px solid var(--line); overflow: auto; padding: 16px; background: #fff; }
 .footer {
   flex: none; border-top: 1px solid var(--line); padding: 10px 16px; display: flex; align-items: center; gap: 12px;
-  background: #fff;
+  background: #fff; flex-wrap: wrap; row-gap: 8px;
 }
+/* Con molti pulsanti la barra va a capo invece di tagliare l'ultimo; il testo di un pulsante resta su una riga. */
+.footer .btn { white-space: nowrap; }
+.footer .align-tools { display: inline-flex; gap: 4px; }
 
 /* ---- catena */
 .chain { display: grid; grid-template-columns: max-content max-content; align-items: start; }
@@ -238,6 +249,21 @@ code { background: #eef2f4; padding: 0 4px; border-radius: 2px; font-size: 12px;
 .scope { display: flex; gap: 150px; align-items: flex-start; }
 .lane { display: flex; flex-direction: column; align-items: center; }
 .lane-head { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+.port-head { font-weight: 600; color: var(--slate); margin: 4px 0 8px; }
+/* Ctrl+F in Structure e Life */
+.find-bar {
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%); width: min(560px, 90vw); z-index: 50;
+  background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.2); padding: 10px;
+}
+.find-bar .row { display: flex; gap: 8px; align-items: center; }
+.find-bar input[type=text] { flex: 1; min-width: 0; font-size: 14px; padding: 7px 10px; }
+.find-count { white-space: nowrap; font-size: 12px; }
+.find-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 50vh; overflow: auto; }
+.find-list li { display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; border-radius: 3px; cursor: pointer; }
+.find-list li.on { background: var(--teal); color: #fff; }
+.find-list li.on .muted { color: #cfe3e4; }
+.group-form h4 { margin: 18px 0 8px; font-size: 13px; color: var(--muted); }
+.chg-tag { font-size: 11px; color: #b07b00; font-weight: 500; }
 .add-lane {
   align-self: flex-start; border: 1px dashed var(--slate); background: #fff; color: var(--teal); border-radius: 4px;
   padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; opacity: .7;
@@ -420,8 +446,12 @@ select.missing { border-color: #e2a39b; background: #fff7f6; }
 
 /* ---- Highway */
 .hw { flex: 1; min-height: 0; display: flex; }
+.param-grid { display: flex; flex-direction: column; gap: 4px; max-width: 640px; }
+.param-grid input { width: 280px; }
 .hw-side { width: 290px; flex: none; border-right: 1px solid var(--line); overflow: auto; padding: 12px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
 .hw-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hw-split { width: 6px; flex: none; margin-left: -3px; margin-right: -3px; cursor: col-resize; z-index: 1; touch-action: none; }
+.hw-split:hover, .hw-split:active { background: var(--teal); opacity: 0.35; }
 .hw.suite { flex-direction: column; }
 .hw.suite .hw-main { overflow: auto; padding: 14px 18px; }
 .suite-foot { padding: 8px 18px; border-top: 1px solid var(--line); gap: 12px; }
@@ -492,6 +522,11 @@ select.missing { border-color: #e2a39b; background: #fff7f6; }
 .verdict { padding: 10px 14px; border-radius: 4px; background: #eef2f4; margin-bottom: 10px; font-weight: 500; }
 .verdict.good { background: #e3f2ea; color: var(--ok); }
 .verdict.bad { background: #f8e3e0; color: var(--danger); }
+.timing { padding: 10px 14px; border-radius: 4px; border-left: 4px solid var(--ok); background: #f4f8f5; margin-bottom: 10px; display: flex; flex-direction: column; gap: 4px; }
+.timing.bad { border-left-color: var(--danger); background: #fbf2f0; }
+.timing ul { margin: 2px 0 2px 18px; padding: 0; }
+.timing-main { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.timing-clock { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .outcomes { list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; }
 .outcomes li { padding: 2px 0; }
 .outcomes .mk { display: inline-block; width: 16px; font-weight: 700; }

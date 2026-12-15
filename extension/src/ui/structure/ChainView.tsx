@@ -13,11 +13,13 @@ import {
   relsOf,
   resolveRel,
   walk,
+  walkDraft,
   type Branch,
   type FlowNode,
   type Lane,
   type ProcessorNode,
   type RelAction,
+  type RootPorts,
   type StructureDraft,
 } from '../../model/structure.ts';
 
@@ -344,15 +346,19 @@ export function ScopeView({
   chain,
   lanes,
   ctx,
+  ports,
 }: {
   scopeUid: string;
   chainId: string;
   chain: FlowNode[];
   lanes: Lane[];
   ctx: ChainCtx;
+  /** Porte del process group legato (solo per il livello più alto). */
+  ports?: RootPorts;
 }) {
   return (
     <div class="scope">
+      {ports?.in !== undefined && <div class="lane-head port-head">{`⇥ porta "${ports.in}"`}</div>}
       <ChainView chainId={chainId} chain={chain} ctx={ctx} />
       {lanes.map((l, i) => (
         <div class="lane" key={l.uid}>
@@ -369,8 +375,23 @@ export function ScopeView({
           + ingresso
         </button>
       )}
+      {(ports?.outs ?? []).map((x) => (
+        <div class="lane-head port-head" key={x.uid} title="Porta di uscita del process group: ci si arriva con un &quot;vai a&quot; o da un gestore">
+          {`⇤ porta "${x.name}"`}
+          {portUsers(ctx.draft, x.uid)}
+        </div>
+      ))}
     </div>
   );
+}
+
+/** Chi arriva a una porta di uscita: gestori e "vai a". */
+function portUsers(draft: StructureDraft, uid: string): string {
+  const from = draft.sinks.filter((s) => s.goto === uid).map((s) => s.name);
+  walkDraft(draft, (n) => {
+    if (n.kind === 'processor' ? Object.values(n.overrides).some((a) => a.kind === 'link' && a.uid === uid) : n.goto === uid) from.push(n.name);
+  });
+  return from.length ? ` ← ${from.join(', ')}` : ' (nessuno ci arriva)';
 }
 
 /** Collegamenti a gomito tra un processor e i suoi rami, misurati sul DOM dopo il render. */

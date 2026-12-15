@@ -38,7 +38,7 @@ export function MiniMap({ plan, scope, current, onPick }: { plan: Plan; scope: s
       {comps.map((c) => {
         const d = DIM[c.kind];
         const on = c.key === current;
-        const pick = c.kind === 'processor' && !c.key.includes(':') ? () => onPick(c.key) : undefined;
+        const pick = (c.kind === 'processor' || c.kind === 'group') && !c.key.includes(':') ? () => onPick(c.key) : undefined;
         if (c.kind === 'funnel')
           return <circle key={c.key} cx={c.position.x + d.w / 2} cy={c.position.y + d.h / 2} r={d.w / 2} fill="#fff" stroke="#728e9b" stroke-width="6" />;
         return (

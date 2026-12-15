@@ -12,7 +12,7 @@ import {
   type SinkUser,
   type StageClass,
 } from '../../model/handlers.ts';
-import { newId, walkDraft, type Grouping, type RelAction, type Sink, type SinkStage, type StructureDraft } from '../../model/structure.ts';
+import { linkPoints, newId, walkDraft, type Grouping, type RelAction, type Sink, type SinkStage, type StructureDraft } from '../../model/structure.ts';
 import type { PickerRequest, Update } from './Panels.tsx';
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -396,6 +396,7 @@ export function SinkEditor({
       <button class="btn small" onClick={addStage} title="Es. dopo un UpdateAttribute per processor, un PutDatabaseRecord unico">
         + Tappa dopo
       </button>
+      <SinkExit sink={sink} draft={draft} edit={edit} />
       {hasPlaceholders && (
         <div class="muted small-note" style={{ marginTop: '6px' }}>
           Segnaposto nelle property: <code>{'{{processor}}'}</code> <code>{'{{relationship}}'}</code> <code>{'{{group}}'}</code>{' '}
@@ -403,5 +404,24 @@ export function SinkEditor({
         </div>
       )}
     </div>
+  );
+}
+
+/** Dove va il gestore dopo l'ultima tappa: niente (termina) o una porta di uscita. */
+function SinkExit({ sink, draft, edit }: { sink: Sink; draft: StructureDraft; edit: (fn: (s: Sink) => void) => void }) {
+  const ports = linkPoints(draft).filter((p) => p.kind === 'out-port');
+  if (!ports.length && !sink.goto) return null;
+  return (
+    <label class="field" style={{ marginTop: '8px' }}>
+      <span>Dopo l'ultima tappa</span>
+      <select value={sink.goto ?? ''} onChange={(e) => edit((s) => (s.goto = (e.target as HTMLSelectElement).value || undefined))}>
+        <option value="">finisce qui (il resto viene terminato)</option>
+        {ports.map((p) => (
+          <option key={p.uid} value={p.uid}>
+            {`→ ${p.name}${p.scope ? ` (dentro "${p.group?.name ?? ''}")` : ''}`}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

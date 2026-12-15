@@ -12,6 +12,7 @@ import {
   allSnapshots,
   fetchBoring,
   fetchSnapshot,
+  groupSettingsOf,
   MASK,
   parseParamContext,
   parseService,
@@ -19,6 +20,7 @@ import {
   type SnapComponent,
   type SnapConnection,
   type SnapParamContext,
+  type SnapOther,
   type SnapProcessor,
   type SnapService,
   type Snapshot,
@@ -27,7 +29,16 @@ import { shortType, type Position } from '../nifi/types.ts';
 import { freeOrigin } from './apply.ts';
 import { bounds, connKey, type ComponentKind, type Plan, type PlanComponent, type PlanConnection } from './compile.ts';
 import { queueDiff, queueFields, queueFor, servicesInDependencyOrder } from './boring.ts';
-import { serviceRefUid, type DraftTarget, type ServiceNode, type StructureDraft } from './structure.ts';
+import {
+  GROUP_SETTING_LABEL,
+  groupSettingText,
+  serviceRefUid,
+  type DraftTarget,
+  type GroupSettingKey,
+  type GroupSettings,
+  type ServiceNode,
+  type StructureDraft,
+} from './structure.ts';
 
 const COLLECTION: Record<ComponentKind, string> = {
   processor: 'processors',
@@ -380,6 +391,41 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
     }
   }
 
+  // ---------------------------------------------------------------- process group del flusso
+  // Nome e impostazioni cambiati in Life. Un gruppo nuovo (creato col nome del flusso) li riceve alla creazione.
+  const H = draft.home;
+  let homeUpdate: { body: Record<string, unknown>; name: string } | undefined;
+  if (H && (H.settingsTouched?.length || H.nameTouched) && homeGroup && (creating || snap)) {
+    try {
+      const cur = await api.get(`/process-groups/${homeGroup}`);
+      const curName: string = cur.component?.name ?? '';
+      const curS = groupSettingsOf(cur.component ?? {});
+      const changed = (H.settingsTouched ?? []).filter((k) => !sameSetting(k, H.settings?.[k], curS[k]));
+      const body = groupSettingsBody(H.settings ?? {}, changed);
+      const what = changed.map((k) => `${GROUP_SETTING_LABEL[k]}: ${groupSettingText(k, curS[k])} → ${groupSettingText(k, H.settings?.[k])}`);
+      const name = H.name?.trim();
+      if (H.nameTouched && name && name !== curName) {
+        body.name = name;
+        what.unshift(`nome: ${curName} → ${name}`);
+      }
+      if (what.length) {
+        homeUpdate = { body, name: (body.name as string | undefined) ?? curName };
+        ops.push({ kind: 'update', label: `Process group "${curName}" (quello del flusso)`, detail: what.join(' · ') });
+        if ('parameterContext' in body) {
+          const ctxName = H.settings?.parameterContext?.name ?? 'nessuno';
+          if (paramPlan.mode === 'create' || (paramPlan.mode === 'update' && paramPlan.bindGroup))
+            blockers.push(
+              `In Life hai scelto il parameter context "${ctxName}" per il gruppo del flusso, ma i parametri di Boring stuff gliene assegnerebbero un altro: togli una delle due modifiche.`,
+            );
+          else if (paramPlan.mode === 'update')
+            notes.push(`I parametri di Boring stuff vanno nel contesto "${paramPlan.ctx.name}", ma il gruppo del flusso passa a "${ctxName}".`);
+        }
+      }
+    } catch (e) {
+      blockers.push(`Non riesco a leggere il process group del flusso: ${(e as Error).message}`);
+    }
+  }
+
   // ---------------------------------------------------------------- connessioni
   const idOf = (key: string) => {
     const d = decisions.find((x) => x.c.key === key);
@@ -514,6 +560,12 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
       }
       if (Object.keys(config).length) body.config = config;
     }
+    if (c.kind === 'group' && c.groupTouched?.length) {
+      const cur = (d.existing.item as SnapOther).settings ?? {};
+      const changed = c.groupTouched.filter((k) => !sameSetting(k, c.groupSettings?.[k], cur[k]));
+      Object.assign(body, groupSettingsBody(c.groupSettings ?? {}, changed));
+      for (const k of changed) what.push(`${GROUP_SETTING_LABEL[k]}: ${groupSettingText(k, cur[k])} → ${groupSettingText(k, c.groupSettings?.[k])}`);
+    }
     if (what.length) {
       updates.push({ d, body, what });
       ops.push({ kind: 'update', label: nameOf(c), detail: what.join(' · ') });
@@ -636,7 +688,11 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
         if (draft.wrapInGroup) {
           const res = await api.post(`/process-groups/${ctx.parentGroupId}/process-groups`, {
             revision: api.revision(),
-            component: { name: draft.name.trim() || 'StraNiFi', position: origin },
+            component: {
+              name: draft.name.trim() || 'StraNiFi',
+              position: origin,
+              ...(H?.settingsTouched?.length ? groupSettingsBody(H.settings ?? {}, H.settingsTouched) : {}),
+            },
           });
           created.push(`/process-groups/${res.id}`);
           target = { groupId: res.id, name: draft.name, nifiVersion: ctx.nifiVersion };
@@ -646,6 +702,16 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
         scopeGroup.set('', target.groupId);
       }
       const home = target.groupId;
+
+      if (homeUpdate) {
+        const cur = await api.get(`/process-groups/${home}`);
+        await api.put(`/process-groups/${home}`, {
+          revision: { ...cur.revision, clientId: api.clientId },
+          component: { id: home, ...homeUpdate.body },
+        });
+        if (homeUpdate.body.name) target = { ...target, name: homeUpdate.name };
+        tick(`process group "${homeUpdate.name}"`);
+      }
 
       // Parametri prima di tutto: i processor che li usano devono trovarli.
       if (paramPlan.mode === 'create') {
@@ -713,6 +779,7 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
           }
           component.config = config;
         }
+        if (c.kind === 'group' && c.groupSettings) Object.assign(component, groupSettingsBody(c.groupSettings, Object.keys(c.groupSettings) as GroupSettingKey[]));
         const res = await api.post(`/process-groups/${groupId}/${COLLECTION[c.kind]}`, { revision: api.revision(), component });
         created.push(`/${COLLECTION[c.kind]}/${res.id}`);
         next[c.key] = res.id;
@@ -907,4 +974,20 @@ async function rollback(api: NiFiApi, created: string[]) {
       /* già sparito insieme al suo process group */
     }
   }
+}
+
+function sameSetting(k: GroupSettingKey, a: unknown, b: unknown): boolean {
+  if (k === 'parameterContext') return ((a as { id?: string } | null | undefined)?.id ?? null) === ((b as { id?: string } | null | undefined)?.id ?? null);
+  return (a ?? '') === (b ?? '');
+}
+
+/** Campi del ProcessGroupDTO per le impostazioni scelte (il parameter context come riferimento, null per toglierlo). */
+export function groupSettingsBody(s: GroupSettings, keys: GroupSettingKey[]): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  for (const k of keys) {
+    if (!(k in s)) continue;
+    if (k === 'parameterContext') body.parameterContext = { id: s.parameterContext?.id ?? null };
+    else body[k] = s[k];
+  }
+  return body;
 }

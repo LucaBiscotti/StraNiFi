@@ -114,7 +114,9 @@ test('rami: RouteOnAttribute con relationship dinamica', () => {
   assert.deepEqual(conns(plan, 'Smista', 'Dopo')[0].rels, ['unmatched']);
   const toBranch = conns(plan, 'Smista', 'Ramo JSON')[0];
   assert.deepEqual(toBranch.rels, ['json']);
-  assert.equal(toBranch.bends.length, 1);
+  // il ramo sta accanto, sulla stessa riga: freccia dritta
+  assert.equal(toBranch.bends.length, 0);
+  assert.equal(comp(plan, 'Ramo JSON').position.y, comp(plan, 'Smista').position.y);
   assert.ok(comp(plan, 'Ramo JSON').position.x > comp(plan, 'Smista').position.x);
   // ogni catena ha il suo funnel di fine
   assert.equal(plan.components.filter((c) => c.name === 'fine').length, 2);
@@ -235,4 +237,63 @@ test('le code girano al largo: nessuna passa sopra a un altro componente', async
   // il "vai a" da Torna ad A risale la catena: gira di lato
   const up = plan.connections.find((c) => c.from === 'back' && c.to === a.uid)!;
   assert.ok(up.bends.length >= 2, 'il ritorno ad A ha le pieghe');
+});
+
+const rowOfBranches = (endOfChain: StructureDraft['endOfChain']) => {
+  const d = defaultDraft();
+  d.endOfChain = endOfChain;
+  const steps = [1, 2, 3, 4].map((i) => {
+    const p = proc('PutFile', `Passo ${i}`);
+    setRelTarget(p, 'failure', { kind: 'branch', branchUid: 'new' });
+    p.branches[0].chain.push(proc('UpdateAttribute', `Errori ${i}`));
+    return p;
+  });
+  d.chain = [proc('GenerateFlowFile'), ...steps];
+  return compile(d, catalog);
+};
+
+test('rami corti di processor in fila: stessa colonna a destra, non una scala in diagonale', async () => {
+  const { DIM } = await import('../src/model/compile.ts');
+  // come i gestori "Errori" di ogni processor che finiscono altrove: un solo componente per ramo
+  const plan = rowOfBranches('terminate');
+  const xs = [1, 2, 3, 4].map((i) => comp(plan, `Errori ${i}`).position.x);
+  assert.equal(new Set(xs).size, 1, `i rami devono stare nella stessa colonna: ${xs.join(', ')}`);
+  assert.ok(xs[0] > comp(plan, 'Passo 1').position.x, 'i rami stanno a destra della catena');
+  for (let i = 1; i < 4; i++)
+    assert.ok(comp(plan, `Errori ${i + 1}`).position.y > comp(plan, `Errori ${i}`).position.y, 'i rami scendono con la catena');
+  // nessun componente sopra un altro
+  const rs = plan.components.map((c) => ({ n: c.name, x: c.position.x, y: c.position.y, ...DIM[c.kind] }));
+  for (const [i, a] of rs.entries())
+    for (const b of rs.slice(i + 1))
+      assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `"${a.n}" e "${b.n}" si sovrappongono`);
+  // ogni ramo sta sulla riga del suo processor, con la freccia dritta
+  for (let i = 1; i <= 4; i++) {
+    assert.equal(comp(plan, `Errori ${i}`).position.y, comp(plan, `Passo ${i}`).position.y, `riga del ramo ${i}`);
+    assert.deepEqual(conns(plan, `Passo ${i}`, `Errori ${i}`)[0].bends, [], `freccia del ramo ${i}`);
+  }
+});
+
+test('rami di due righe (con il funnel di fine): riusano le colonne libere, senza sovrapporsi', async () => {
+  const { DIM } = await import('../src/model/compile.ts');
+  const plan = rowOfBranches('funnel');
+  const xs = [1, 2, 3, 4].map((i) => comp(plan, `Errori ${i}`).position.x);
+  assert.ok(new Set(xs).size < 4, `le colonne si riusano: ${xs.join(', ')}`);
+  assert.equal(xs[0], xs[2], 'il terzo ramo torna nella prima colonna');
+  const rs = plan.components.map((c) => ({ n: c.name, x: c.position.x, y: c.position.y, ...DIM[c.kind] }));
+  for (const [i, a] of rs.entries())
+    for (const b of rs.slice(i + 1))
+      assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `"${a.n}" e "${b.n}" si sovrappongono`);
+});
+
+test('rami lunghi: un ramo che occupa ancora la colonna sposta il successivo più a destra', async () => {
+  const d = defaultDraft();
+  const a = proc('PutFile', 'A');
+  setRelTarget(a, 'failure', { kind: 'branch', branchUid: 'new' });
+  a.branches[0].chain.push(proc('UpdateAttribute', 'Lungo 1'), proc('UpdateAttribute', 'Lungo 2'), proc('UpdateAttribute', 'Lungo 3'));
+  const b = proc('PutFile', 'B');
+  setRelTarget(b, 'failure', { kind: 'branch', branchUid: 'new' });
+  b.branches[0].chain.push(proc('UpdateAttribute', 'Corto'));
+  d.chain = [proc('GenerateFlowFile'), a, b];
+  const plan = compile(d, catalog);
+  assert.ok(comp(plan, 'Corto').position.x > comp(plan, 'Lungo 1').position.x, 'il ramo di B non può stare sotto quello di A');
 });

@@ -401,3 +401,23 @@ test('Autostrade: pacchetto "perché non va" con processor, ingressi, uscite, er
   assert.match(anon, /"cf": "XXXXXX99X99X999X"/);
   assert.match(anon, /"invokehttp\.status\.code":"404"/, 'attributi tecnici restano');
 });
+
+test('porte del gruppo e gestore verso una porta: restano uguali dopo andata e ritorno', () => {
+  const d = sample();
+  const out = { uid: 'xOut', name: 'OutLog' };
+  d.ports = { in: 'Input', outs: [out] };
+  d.lanes = [{ uid: 'lPort', port: 'Altro', chain: [node(P + 'LogAttribute', 'Da altro')] }];
+  d.sinks[0].goto = out.uid;
+  const { text, doc } = exported(d);
+  assert.equal((doc as any).flow.ports.input, 'Input');
+  assert.equal((doc as any).flow.ports.exits[0].name, 'OutLog');
+  assert.equal((doc as any).flow.entries[0].port, 'Altro');
+  assert.equal((doc as any).flow.handlers[0].goTo, (doc as any).flow.ports.exits[0].id, 'il gestore punta alla porta');
+
+  const r = importAi(text, d, catalog);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.changes, []);
+  assert.deepEqual(r.draft!.ports, d.ports);
+  assert.equal(r.draft!.lanes[0].port, 'Altro');
+  assert.equal(r.draft!.sinks[0].goto, out.uid);
+});

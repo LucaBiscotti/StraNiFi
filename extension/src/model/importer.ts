@@ -21,6 +21,7 @@ import {
   exitPortKey,
   lanePortKey,
   mainPriority,
+  ROOT,
   walkDraft,
   newId,
   type FlowNode,
@@ -94,22 +95,25 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
     scopeKey: string,
     groupUid: string | undefined,
     only: Set<string> | undefined,
-  ): { chain: FlowNode[]; lanes: Lane[]; reachesExit: boolean; outs: GroupExit[] } => {
+  ): { chain: FlowNode[]; lanes: Lane[]; reachesExit: boolean; outs: GroupExit[]; entryName?: string } => {
     const comps = new Map(s.components.map((c) => [c.id, c]));
     const inPorts = s.components.filter((c) => c.kind === 'input-port').sort(byPos);
     const outPorts = s.components.filter((c) => c.kind === 'output-port').sort(byPos);
-    // Porte del gruppo (solo nei gruppi interni): una principale per lato, le altre "in più".
-    const main = groupUid ? mainPorts(s) : {};
+    // Porte del gruppo: una principale per lato, le altre "in più". Il gruppo importato (livello più alto, chiavi
+    // ROOT) non ha un fuori: le sue porte di uscita sono tutte "in più", raggiungibili con un "vai a".
+    const isRoot = !groupUid && !only;
+    const owner = groupUid ?? (isRoot ? ROOT : undefined);
+    const main = groupUid ? mainPorts(s) : isRoot ? { in: mainPorts(s).in } : {};
     const entry = main.in;
     const exit = main.out;
-    if (entry) bind(`${groupUid}:in`, entry);
-    if (exit) bind(`${groupUid}:out`, exit);
-    const extraIn = groupUid ? inPorts.filter((p) => p.id !== entry) : [];
-    const extraOut = groupUid ? outPorts.filter((p) => p.id !== exit) : [];
+    if (entry) bind(`${owner}:in`, entry);
+    if (exit) bind(`${owner}:out`, exit);
+    const extraIn = owner ? inPorts.filter((p) => p.id !== entry) : [];
+    const extraOut = owner ? outPorts.filter((p) => p.id !== exit) : [];
     const outs: GroupExit[] = extraOut.map((p) => {
       const x: GroupExit = { uid: uidFor(p.id), name: p.name };
-      exitsById.set(p.id, x);
-      bind(exitPortKey({ uid: groupUid! }, x), p.id);
+      if (groupUid) exitsById.set(p.id, x);
+      bind(exitPortKey({ uid: owner! }, x), p.id);
       return x;
     });
 
@@ -133,8 +137,8 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
       if (ep.groupId === s.groupId) {
         if (ep.id === entry) return IN;
         if (ep.id === exit) return OUT;
-        if (extraIn.some((p) => p.id === ep.id)) return pseudoOf(ep.id, lanePortKey({ uid: groupUid! }, { uid: uidFor(ep.id) }), s.groupId);
-        if (extraOut.some((p) => p.id === ep.id)) return pseudoOf(ep.id, exitPortKey({ uid: groupUid! }, { uid: uidFor(ep.id) }), s.groupId);
+        if (extraIn.some((p) => p.id === ep.id)) return pseudoOf(ep.id, lanePortKey({ uid: owner! }, { uid: uidFor(ep.id) }), s.groupId);
+        if (extraOut.some((p) => p.id === ep.id)) return pseudoOf(ep.id, exitPortKey({ uid: owner! }, { uid: uidFor(ep.id) }), s.groupId);
         return vertices.has(ep.id) ? ep.id : undefined;
       }
       // Porta di un gruppo figlio: la principale vale come il gruppo, le altre sono vertici finti.
@@ -177,6 +181,12 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
       edges,
       unmanagedOut,
       ports: new Set([IN, OUT, ...pseudo.keys()]),
+      // Porte di uscita in più di questo gruppo: un gestore può finirci dentro (un "vai a" dopo l'ultima tappa).
+      exits: new Map(
+        [...pseudo]
+          .filter(([, x]) => x.groupId === s.groupId && extraOut.some((p) => p.id === x.portId))
+          .map(([v, x]) => [v, { uid: x.uid, key: x.key }]),
+      ),
       props: nonDefaultProps,
       draft,
       usedHere: new Set(),
@@ -219,7 +229,7 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
           : sinkOf.has(v)
             ? `${scopeKey}:sink:${sinkOf.get(v)!.id}`
             : inKey(nodeOf.get(v)!);
-    const keyOut = (v: string) => (v === IN ? `${groupUid}:in` : outKey(nodeOf.get(v)!));
+    const keyOut = (v: string) => (v === IN ? `${owner}:in` : outKey(nodeOf.get(v)!));
 
     const makeNode = (v: string): FlowNode => {
       const c = vertices.get(v)!;
@@ -243,6 +253,7 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
       } else if (c.kind === 'funnel') node = { uid: uidFor(v), kind: 'funnel', name: 'Funnel' };
       else {
         const g: GroupNode = { uid: uidFor(v), kind: 'group', name: c.name, chain: [], lanes: [] };
+        if (c.settings && Object.keys(c.settings).length) g.settings = { ...c.settings };
         const inner = importScope(s.children[c.id], g.uid, g.uid, undefined);
         g.chain = inner.chain;
         g.lanes = inner.lanes;
@@ -359,7 +370,7 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
       const head = fromIn.find((e) => usable(e.to));
       if (head) {
         chain = buildChain(head.to, true);
-        bind(connKey({ from: `${groupUid}:in`, to: inKey(chain[0]) }), head.conn.id);
+        bind(connKey({ from: `${owner}:in`, to: inKey(chain[0]) }), head.conn.id);
       }
       if (fromIn.length > 1) warnings.push(`La porta di ingresso di "${s.name}" ha più destinazioni: tengo solo la prima.`);
     }
@@ -367,12 +378,12 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
     const lanes: Lane[] = [];
     for (const p of extraIn) {
       const lane: Lane = { uid: uidFor(p.id), chain: [], port: p.name };
-      bind(lanePortKey({ uid: groupUid! }, lane), p.id);
+      bind(lanePortKey({ uid: owner! }, lane), p.id);
       const fromP = outEdges(PSEUDO + p.id).sort((a, b) => byPosition(a.to, b.to));
       const head = fromP.find((e) => usable(e.to));
       if (head) {
         lane.chain = buildChain(head.to, false);
-        bind(connKey({ from: lanePortKey({ uid: groupUid! }, lane), to: inKey(lane.chain[0]) }), head.conn.id);
+        bind(connKey({ from: lanePortKey({ uid: owner! }, lane), to: inKey(lane.chain[0]) }), head.conn.id);
       }
       if (fromP.length > (head ? 1 : 0))
         warnings.push(`La porta "${p.name}" di "${s.name}" va verso nodi già in un'altra catena: quel collegamento resta com'è.`);
@@ -403,12 +414,18 @@ export function importSnapshot(snap: Snapshot, catalog: CatalogLike, opts: Impor
       } else warnings.push(`La porta "${x.name}" ha più uscite o va verso un gestore: il collegamento resta com'è.`);
     }
     handlers.finish((v) => nodeOf.get(v)?.uid, bind);
-    return { chain, lanes, reachesExit, outs };
+    const entryName = entry ? comps.get(entry)?.name : undefined;
+    return { chain, lanes, reachesExit, outs, entryName };
   };
 
   const root = importScope(snap, '', undefined, opts.only);
   draft.chain = root.chain;
   draft.lanes = root.lanes;
+  if (root.entryName !== undefined || root.outs.length) {
+    draft.ports = {};
+    if (root.entryName !== undefined) draft.ports.in = root.entryName;
+    if (root.outs.length) draft.ports.outs = root.outs;
+  }
 
   // Servizi definiti nel gruppo (quelli dei gruppi superiori restano "esistenti", non si gestiscono da qui).
   for (const sv of opts.boring?.services ?? []) {

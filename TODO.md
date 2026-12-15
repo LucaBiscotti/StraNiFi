@@ -43,6 +43,9 @@
   - [x] wizard per processor con PREV / NEXT, elenco e mini-mappa del flusso (schizzo 2)
   - [x] property dal catalogo: valori ammessi, obbligatorie prima, facoltative richiudibili, sensibili, EL, ritorno al default
   - [x] per i processor già su NiFi: valori attuali e errori di validazione letti all'apertura, senza perdere le modifiche
+  - [x] impostazioni dei process group (nome, parameter context, concurrency, outbound policy, stateless, code predefinite, log, commenti), applicate con "Applica modifiche"
+  - [x] impostazioni e nome del process group del flusso (quello in cui si sta), in cima all'elenco dei gruppi di Life
+  - [x] Ctrl+F in Structure e Life per trovare processor e process group
   - [x] scheduling in formato semplice (testo libero o guidato) → timer o CRON di Quartz, task paralleli
   - [x] RouteOnAttribute senza EL (attributo + condizione + valore → EL), con EL avanzato e nuove strade = nuovi rami
   - [x] UpdateAttribute (testo, copia attributo, data/ora, UUID, espressione), EvaluateJsonPath (clic sui campi di un JSON di esempio, anteprima, Return Type json automatico per liste e oggetti con avviso), ExtractText (regex con prova su testo di esempio), EvaluateXPath/XQuery
@@ -74,6 +77,8 @@
   - [x] Highway: sottogruppi apribili nel tratto, inizio da un sottogruppo o da una porta
   - [x] Highway: esempi binari (base64) o grandi
   - [x] Highway: suite di test salvate da rilanciare tutte insieme
+  - [x] Highway ⏱ TEMPO: cronometro di un tratto dalla partenza al traguardo, fino all'ultimo flowfile (anche dopo uno split)
+  - [x] Highway: chiudere la finestra non ferma il test (riquadro con avanzamento, Apri / Ferma; conferma prima di lasciare la pagina)
   - [x] Highway: property del singolo processor modificabili per il test (e salvabili nel processor)
   - [x] Highway: in cima alla lista gli ultimi n processor provati (n nelle impostazioni)
   - [x] Firefox (Manifest V3 con `browser_specific_settings`, `npm run test:firefox`)

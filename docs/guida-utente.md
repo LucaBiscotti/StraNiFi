@@ -37,6 +37,10 @@ ricerca. I processor si mettono in colonna e si collegano da soli con la relatio
 `success`). Il **+** tra due nodi inserisce lì in mezzo. Oltre ai processor si possono aggiungere **Funnel** e
 **Process Group**.
 
+**Cercare.** **Ctrl+F** (⌘F sul Mac) apre la ricerca di processor e process group per nome o tipo: frecce e
+**Invio** scelgono, e il disegno apre i gruppi che lo contengono, seleziona il nodo e ci scorre sopra. Funziona
+allo stesso modo in Life, dove apre il processor o il gruppo trovato.
+
 **Il pannello a destra** mostra il nodo selezionato (click), oppure le impostazioni del flusso se non è selezionato
 niente. Per un processor:
 
@@ -77,6 +81,11 @@ stato): non vengono ricreati. Lo stesso vale nel verso opposto, sciogliendo un g
 
 I gruppi importati da NiFi con più porte vengono riconosciuti allo stesso modo. Il nome di una porta che esiste già si
 cambia da NiFi.
+
+Anche le porte del **process group importato** entrano nella bozza: in cima alla vista c'è la porta di ingresso da cui
+parte la catena (`⇥ porta "nome"`), in fondo le porte di uscita con chi ci arriva (`⇤ porta "nome" ← …`). Un
+gestore può finire in una porta di uscita: nel gestore, **Dopo l'ultima tappa** sceglie la porta (es. gli
+UpdateAttribute "Errori · …" → un funnel → la porta `OutLog`).
 
 **Funnel con più uscite.** Un funnel può mandare tutto ad altre destinazioni (**+ Uscita**): ognuna riceve una copia.
 
@@ -209,8 +218,22 @@ senza toccare NiFi.
 
 ### 1.6 Life: property e scheduling
 
-Life mostra un processor alla volta (si sceglie dalla mappa a sinistra, o da **Configura in Life →** in Structure),
-con tre schede:
+Life mostra un processor alla volta (si sceglie dalla mappa a sinistra, dall'elenco, con **Ctrl+F**, o da
+**Configura in Life →** in Structure). Anche i **process group** si aprono in Life (elenco "Process group", mappa,
+oppure **Impostazioni del gruppo in Life →** in Structure): nome, parameter context (scelto tra quelli che si
+possono leggere, o "Nessuno"), FlowFile concurrency e outbound policy, motore di esecuzione e impostazioni stateless
+(dalla 2.x), valori predefiniti delle code nuove (scadenza, soglie di back pressure), suffisso del file di log e
+commenti. Per i gruppi già su NiFi i valori si leggono all'apertura; compaiono solo i campi che quella versione di
+NiFi conosce. Le modifiche arrivano su NiFi con **Applica modifiche**, come il resto: l'anteprima elenca solo le
+impostazioni cambiate (`vecchio → nuovo`), e quelle non toccate non vengono riscritte.
+
+Il primo dell'elenco "Process group" è il **gruppo del flusso**, cioè quello in cui stai: il process group legato
+alla bozza, oppure (per una bozza nuova) quello aperto su NiFi, o il gruppo nuovo che verrà creato col nome del
+flusso. Si apre anche da **Impostazioni del gruppo del flusso in Life →** nel pannello del flusso in Structure, e
+si configura come gli altri, nome compreso. Se in Life cambi il suo parameter context e in Boring stuff ci sono
+parametri da assegnare a un altro contesto, "Applica modifiche" si blocca finché non togli una delle due modifiche.
+
+Per un processor ci sono tre schede:
 
 - **Editor dedicato**, per alcuni tipi:
 
@@ -451,6 +474,17 @@ manda i flowfile di esempio, cattura quello che esce da ogni uscita, e alla fine
 > anche durante il test. Autostrade li segnala in basso e chiede **Ho capito** prima di partire. Anche quelli che leggono
 > o consumano dati veri (file, topic, tabelle) vengono segnalati. Per provarli senza effetti, escludili dal tratto.
 
+**Parameter context che non puoi vedere.** NiFi non lascia copiare i processor che usano parametri `#{…}` di un
+parameter context che il tuo utente non può leggere. In quel caso Autostrade li ricrea uno per uno dalla loro
+configurazione e dà al gruppo di test un parameter context temporaneo, con gli stessi nomi e i valori scritti in
+**Ingresso → Parametri per il test**. Il context temporaneo viene cancellato col gruppo. La sezione compare solo quando
+serve, e i valori sensibili non vengono salvati. Le property sensibili scritte direttamente nel processor (non come
+parametro) NiFi non le mostra: nel test restano vuote, e i risultati lo dicono. Un sottogruppo chiuso legato a un
+context che non puoi vedere non si può copiare: aprilo nel percorso.
+
+**Lista a sinistra.** La maniglia sul bordo destro della lista si trascina per allargarla e leggere i nomi lunghi;
+doppio clic la riporta alla misura iniziale.
+
 ### 2.1 SINGLE: un processor
 
 1. Seleziona il processor sul canvas prima di aprire Autostrade, oppure sceglilo nell'elenco a sinistra (in cima ci sono
@@ -491,6 +525,12 @@ In **Ingresso**, **Quanti flowfile far passare**:
 
 ### 2.3 Risultati
 
+**Chiudere la finestra non ferma il test.** Il test continua e in basso a destra della pagina resta un riquadro con
+l'avanzamento, **Apri** per tornare alla finestra e **Ferma** per interromperlo. Quando il test finisce, il riquadro
+dice com'è andato e **Vedi i risultati** riapre la finestra sui risultati. Ricaricare o lasciare la pagina di NiFi
+invece interrompe il test: mentre un test gira il browser chiede conferma prima di uscire.
+
+
 Per ogni uscita: quanti flowfile, i loro attributi (con le differenze rispetto all'esempio: nuovi, cambiati, uguali)
 e il contenuto (JSON indentato; per i file binari o troppo grandi un avviso). In cima ci sono il verdetto dei controlli
 dell'output atteso e il motivo della fine:
@@ -516,7 +556,42 @@ contenuti e attributi mantengono la forma ma non i valori (lettere → `x`, cifr
 
 I test (esempi, attese, percorso) restano salvati nel browser per processor e per process group.
 
-### 2.4 SUITE: tutti i test insieme
+### 2.4 TEMPO: cronometrare un flusso
+
+**⏱ TEMPO** misura quanto ci mette un tratto di flusso dalla **partenza** (▶) al **traguardo** (■). Il tempo si ferma
+solo quando è uscito dal traguardo anche l'ultimo flowfile partito: se un file viene diviso in mille flowfile, conta
+l'arrivo del millesimo. Il percorso si sceglie come in FLOW (scheda **Percorso** o elenco a sinistra), gli esempi in
+**Ingresso** (oppure, se la partenza è una sorgente, le esecuzioni). Poi **⏱ Avvia e cronometra**.
+
+Nei risultati, in cima:
+
+- il tempo dalla partenza all'ultimo arrivo, il primo arrivo, quanti flowfile sono arrivati e quanti al secondo;
+- ✓ se tutti i flowfile partiti sono arrivati, altrimenti ⚠ con chi è uscito dal percorso senza arrivare e chi è
+  rimasto dentro: in quel caso il tempo è parziale. I flowfile finiti su relationship terminate nel flusso vero (per
+  esempio l'`original` di uno split) sono elencati ma non rendono il tempo parziale.
+
+La misura usa i tempi di coda di NiFi ed è al millisecondo. Con più di 100 flowfile al traguardo NiFi non li elenca
+tutti: l'ultimo arrivo è quello visto dal controllo periodico (circa ± 0,2 s), e il risultato lo dice.
+
+Come tutto Autostrade, gira su una copia. Nella copia i processor girano senza attese di scheduling (0 s), quindi si
+misura il tempo di lavoro. Con **scheduling del flusso vero** (in basso) tengono quello originale, CRON compreso.
+Il test TEMPO è salvato a parte da quello FLOW dello stesso gruppo.
+
+**Sui processor originali.** Con la spunta **sui processor originali** non si fa la copia: il cronometro usa i
+processor veri. Partenza e traguardo devono essere processor.
+
+- Gli esempi entrano nella coda vera della partenza da un `GenerateFlowFile` temporaneo, accanto alla partenza, tolto
+  alla fine. Se la partenza è una sorgente (es. ListFile) viene eseguita con *Run Once*; se è già in esecuzione va
+  fermata prima.
+- I processor fermi del percorso vengono avviati e, alla fine, fermati di nuovo. Quelli disabilitati vanno abilitati
+  o esclusi.
+- **I flowfile proseguono come dati veri**, anche dopo il traguardo: per questo serve **Ho capito**.
+- Il traguardo non si può catturare senza toccare il flusso: l'arrivo è il contatore dei flowfile lavorati dal
+  processor del traguardo, controllato ogni 200 ms. Il tempo è preciso a circa ± 0,2 s, e chi esce dal percorso senza
+  arrivare non si vede (si vede chi resta in coda nel percorso). Se nel flusso passa altro traffico nello stesso
+  momento, il conteggio può includerlo.
+
+### 2.5 SUITE: tutti i test insieme
 
 La vista **SUITE** elenca i test salvati nel process group aperto (SINGLE e FLOW). **▶ Esegui** li lancia uno dopo
 l'altro e mostra l'esito di ognuno (✓ riuscito, ✗ controlli falliti, ⚠ errore); **Apri** porta al test. Comodo dopo una

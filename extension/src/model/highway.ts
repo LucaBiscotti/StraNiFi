@@ -31,6 +31,8 @@ export interface HwNode {
   dynamicProps: string[];
   /** Property attuali del processor (le sensibili mascherate). */
   properties?: Record<string, string | null>;
+  /** Nomi delle property sensibili. */
+  sensitive?: string[];
   /** Per un sottogruppo: tipi dei processor che contiene (a ogni livello), se letti. */
   inner?: string[];
   /** Per un sottogruppo: nomi delle porte di ingresso. */
@@ -125,6 +127,7 @@ export function graphOf(snap: Snapshot, catalog?: CatalogLike, expand: string[] 
         source: def?.inputRequirement === 'INPUT_FORBIDDEN',
         dynamicProps: def ? Object.keys(c.properties).filter((k) => !known.has(k)) : [],
         properties: c.properties,
+        ...(c.sensitive?.length ? { sensitive: c.sensitive } : {}),
       });
     }
     for (const c of s.connections) conns.push({ c, shift });
@@ -319,15 +322,50 @@ export const MAX_SAVED_SAMPLE = 512 * 1024;
 /** Dimensione massima di un campione (GenerateFlowFile lo tiene in una property). */
 export const MAX_SAMPLE = 8 * 1024 * 1024;
 
-/** Copia dei test da salvare: i contenuti troppo grandi vengono tolti (lo spazio del browser è limitato). */
+/**
+ * Copia dei test da salvare: i contenuti troppo grandi vengono tolti (lo spazio del browser è limitato), e così i
+ * valori dei parametri sensibili.
+ */
 export function persistableTests(tests: Record<string, HwTest>): Record<string, HwTest> {
   const out: Record<string, HwTest> = {};
   for (const [k, t] of Object.entries(tests)) {
-    out[k] = t.samples.some((x) => x.content.length > MAX_SAVED_SAMPLE)
+    let x = t.samples.some((x) => x.content.length > MAX_SAVED_SAMPLE)
       ? { ...t, samples: t.samples.map((x) => (x.content.length > MAX_SAVED_SAMPLE ? { ...x, content: '', dropped: true } : x)) }
       : t;
+    if (x.params?.some((p) => p.sensitive && p.value)) x = { ...x, params: x.params.map((p) => (p.sensitive ? { ...p, value: '' } : p)) };
+    out[k] = x;
   }
   return out;
+}
+
+// ---------------------------------------------------------------- parametri #{…}
+
+export interface TestParam {
+  name: string;
+  value: string;
+  sensitive?: boolean;
+}
+
+/** Parametri citati in un valore: #{nome} o #{'nome con spazi'}; ##{…} è testo, non un parametro. */
+export function paramRefs(value: string | null | undefined): string[] {
+  const out: string[] = [];
+  if (!value) return out;
+  const re = /(#+)\{(?:'([^']*)'|([^}]*))\}/g;
+  for (let m; (m = re.exec(value)); ) {
+    if (m[1].length % 2 === 0) continue; // ## = # letterale
+    const name = (m[2] ?? m[3] ?? '').trim();
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+/** Parametri usati dai processor del tratto; sensibile se citato da una property sensibile (NiFi lo richiede). */
+export function paramsOf(nodes: HwNode[]): { name: string; sensitive: boolean }[] {
+  const out = new Map<string, boolean>();
+  for (const n of nodes)
+    for (const [k, v] of Object.entries(n.properties ?? {}))
+      for (const name of paramRefs(v)) out.set(name, (out.get(name) ?? false) || !!n.sensitive?.includes(k));
+  return [...out].map(([name, sensitive]) => ({ name, sensitive })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function toBase64(bytes: Uint8Array): string {
@@ -471,6 +509,15 @@ export interface HwTest {
   expand?: string[];
   /** Inizio da un sottogruppo: porta d'ingresso in cui entrano i campioni (vuoto = la prima). */
   startPort?: string;
+  /** TEMPO: i processor copiati tengono lo scheduling del flusso vero (altrimenti girano senza attese). */
+  keepSchedule?: boolean;
+  /** TEMPO: sui processor originali, senza copia (gli esempi entrano nel flusso vero). */
+  original?: boolean;
+  /**
+   * Valori dei parametri #{…} usati nel test, quando il parameter context vero non si può leggere: il gruppo di test
+   * ne riceve uno temporaneo con questi valori. I sensibili non vengono salvati nel browser.
+   */
+  params?: TestParam[];
   /** SINGLE: property cambiate solo per il test (null = tolta). */
   props?: Record<string, string | null>;
   /** Ultima esecuzione (ms): i processor provati di recente vanno in cima. */
@@ -576,6 +623,86 @@ export interface RunResult {
   samples: Sample[];
   error?: string;
   keptGroupId?: string;
+  /** TEMPO: il cronometro dalla partenza al traguardo. */
+  timing?: Timing;
+}
+
+// ---------------------------------------------------------------- cronometro (TEMPO)
+
+export interface Timing {
+  /** Dal primo flowfile partito all'ultimo arrivato al traguardo (assente se non è arrivato niente). */
+  totalMs?: number;
+  /** Dalla partenza al primo arrivo. */
+  firstMs?: number;
+  /** 'nifi': dai tempi di coda di NiFi, al millisecondo; 'poll': l'ultimo arrivo visto dal controllo periodico. */
+  how: 'nifi' | 'poll';
+  /** Errore massimo della misura con 'poll' (ms). */
+  precisionMs?: number;
+  /** Flowfile arrivati al traguardo, per uscita. */
+  arrived: { label: string; count: number }[];
+  /** Usciti dal percorso senza arrivare al traguardo (terminated: nel flusso vero finiscono lì). */
+  elsewhere: { label: string; count: number; terminated: boolean }[];
+  /** Rimasti dentro il percorso. */
+  stuck: number;
+  /** Tutti arrivati: nessuno perso per strada (salvo le relationship terminate), nessuno rimasto dentro. */
+  complete: boolean;
+  /** Misurato sui processor originali (senza copia). */
+  original?: boolean;
+}
+
+/** Un flowfile elencato al traguardo: ora dell'elenco e durate lette da NiFi. */
+export interface Arrival {
+  at: number;
+  queuedMs?: number;
+  lineageMs?: number;
+}
+
+export interface TimingInput {
+  /** Ora in cui sono partiti i primi flowfile (Run Once dei generatori o dell'inizio). */
+  startedAt: number;
+  /** Ora del controllo in cui il traguardo ha visto l'ultimo aumento. */
+  lastSeenAt?: number;
+  pollMs: number;
+  finish: { label: string; count: number; listed: Arrival[] }[];
+  others: { label: string; count: number; terminated: boolean }[];
+  stuck: number;
+  stop: RunResult['stop'];
+}
+
+/**
+ * Tempo dalla partenza al traguardo. Se NiFi ha elencato tutti i flowfile arrivati (fino a 100 per coda) la misura
+ * viene dalle loro durate: arrivo = ora dell'elenco − tempo in coda, partenza = ora dell'elenco − età della discendenza
+ * (i flowfile nati da uno split ereditano l'età del padre). Altrimenti l'ultimo arrivo è quello visto dal controllo
+ * periodico, con l'errore di un intervallo.
+ */
+export function timingOf(x: TimingInput): Timing {
+  const arrived = x.finish.filter((f) => f.count > 0).map((f) => ({ label: f.label, count: f.count }));
+  const total = arrived.reduce((n, f) => n + f.count, 0);
+  const listed = x.finish.flatMap((f) => f.listed);
+  const all = x.finish.every((f) => f.listed.length >= f.count) && listed.every((a) => a.queuedMs !== undefined && a.lineageMs !== undefined);
+  const elsewhere = x.others.filter((o) => o.count > 0);
+  const complete = x.stop === 'done' && total > 0 && x.stuck === 0 && !elsewhere.some((o) => !o.terminated);
+  const base: Timing = { how: all ? 'nifi' : 'poll', arrived, elsewhere, stuck: x.stuck, complete };
+  if (!total) return base;
+  const starts = listed.filter((a) => a.lineageMs !== undefined).map((a) => a.at - a.lineageMs!);
+  const ends = listed.filter((a) => a.queuedMs !== undefined).map((a) => a.at - a.queuedMs!);
+  const start = starts.length ? Math.min(...starts) : x.startedAt;
+  if (all) return { ...base, totalMs: Math.max(...ends) - start, firstMs: Math.min(...ends) - start };
+  const last = Math.max(x.lastSeenAt ?? 0, ...ends);
+  return {
+    ...base,
+    totalMs: Math.max(0, last - start),
+    ...(ends.length ? { firstMs: Math.min(...ends) - start } : {}),
+    precisionMs: x.pollMs,
+  };
+}
+
+/** Durata leggibile: 850 ms, 12,4 s, 3 min 05 s. */
+export function durationText(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60000) return `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1).replace('.', ',')} s`;
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
 }
 
 export interface Outcome {

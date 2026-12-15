@@ -18,9 +18,12 @@ import {
   setRelTarget,
   uniqueName,
   walkDraft,
+  nodeScopes,
   type FlowNode,
   type StructureDraft,
 } from '../../model/structure.ts';
+import { shortType } from '../../nifi/types.ts';
+import { FindBar, useFindShortcut, type FindItem } from '../FindBar.tsx';
 import type { NiFiApi } from '../../nifi/api.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
@@ -186,6 +189,40 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
   // La selezione può puntare a nodi appena eliminati.
   const selected = selectedRaw.filter((u) => findNode(draft, u));
 
+  // Ctrl+F: trova un processor o un process group, apre i gruppi che lo contengono, lo seleziona e lo porta in vista.
+  const [finding, setFinding] = useFindShortcut();
+  const scrollTo = useRef<string | null>(null);
+  useEffect(() => {
+    const uid = scrollTo.current;
+    if (!uid) return;
+    scrollTo.current = null;
+    canvasRef.current?.querySelector(`[data-uid="${uid}"]`)?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+  });
+  const findItems = (): FindItem[] => {
+    const scopes = nodeScopes(draft);
+    const out: FindItem[] = [];
+    walkDraft(draft, (n) => {
+      if (n.kind === 'funnel') return;
+      const g = scopes.get(n.uid);
+      out.push({
+        uid: n.uid,
+        name: n.name,
+        sub: n.kind === 'group' ? 'Process group' : (catalog.processor(n.ref)?.shortName ?? shortType(n.ref.type)),
+        where: g ? findNode(draft, g)?.node.name : undefined,
+      });
+    });
+    return out;
+  };
+  const onFound = (uid: string) => {
+    const scopes = nodeScopes(draft);
+    const up: string[] = [];
+    for (let g = scopes.get(uid); g; g = scopes.get(g)) up.push(g);
+    if (up.length) setOpenGroups((cur) => new Set([...cur, ...up]));
+    setSelected([uid]);
+    scrollTo.current = uid;
+    setFinding(false);
+  };
+
   const onSelect = (uid: string, multi: boolean) =>
     setSelected((cur) => (multi ? (cur.includes(uid) ? cur.filter((u) => u !== uid) : [...cur, uid]) : [uid]));
 
@@ -293,7 +330,11 @@ export function StructureTab({ draft, plan, update, replace, catalog, api, adapt
     run('Lettura da NiFi…', async () => {
       const t = draft.target!;
       let pending = false;
-      walkDraft(draft, (n) => n.kind === 'processor' && (n.touched?.length || n.schedulingTouched) && (pending = true));
+      walkDraft(draft, (n) => {
+        if (n.kind === 'processor' && (n.touched?.length || n.schedulingTouched)) pending = true;
+        if (n.kind === 'group' && n.settingsTouched?.length) pending = true;
+      });
+      if (draft.home?.settingsTouched?.length || draft.home?.nameTouched) pending = true;
       if (pending && !confirm('Le modifiche non ancora applicate andranno perse. Ricaricare?')) return;
       const only = t.only ? [...new Set([...t.only, ...Object.values(draft.bindings)])] : undefined;
       await load(t.groupId, only);
@@ -331,6 +372,7 @@ Cambiano solo le posizioni.`)) return;
       d.name = d.target?.name || d.name;
       delete d.target;
       d.bindings = {};
+      delete d.home;
       d.wrapInGroup = true;
       d.relayout = true;
     });
@@ -369,6 +411,7 @@ Cambiano solo le posizioni.`)) return;
 
   return (
     <>
+      {finding && <FindBar items={findItems()} onPick={onFound} onClose={() => setFinding(false)} />}
       <div class="structure">
         <div class="canvas-wrap">
         <div
@@ -396,7 +439,7 @@ Cambiano solo le posizioni.`)) return;
               </div>
             )}
             <div style={{ alignSelf: 'center' }} ref={contentRef}>
-              <ScopeView scopeUid="root" chainId="root" chain={draft.chain} lanes={draft.lanes} ctx={ctx} />
+              <ScopeView scopeUid="root" chainId="root" chain={draft.chain} lanes={draft.lanes} ctx={ctx} ports={draft.ports} />
             </div>
           </div>
         </div>
@@ -443,6 +486,7 @@ Cambiano solo le posizioni.`)) return;
               openPicker={setPicker}
               onReload={reload}
               onUnlink={unlink}
+              onOpenLife={onOpenLife}
               busy={!!busy}
             />
           )}

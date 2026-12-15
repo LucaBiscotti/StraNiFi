@@ -4,6 +4,7 @@
 // - ci si entra solo con relationship "di servizio" (failure, retry, unmatched, ...), oppure è un componente finale
 //   raggiunto da più processor;
 // - ogni componente ha al massimo un'uscita, verso la tappa dopo, e niente connessioni verso l'esterno;
+//   l'ultima tappa può proseguire verso una porta di uscita del gruppo (la stessa per tutti: il "vai a" del gestore);
 // - tutte le strade hanno lo stesso numero di tappe.
 // Componenti con lo stesso tipo e property (a meno dei segnaposto) diventano un gestore solo: uno per processor,
 // uno per tutti o a gruppi, secondo come si dividono i processor. Se qualcosa non torna, quei componenti restano
@@ -38,6 +39,8 @@ interface Ctx {
   unmanagedOut: Set<string>;
   /** Marcatori delle porte del gruppo (ingresso/uscita). */
   ports: Set<string>;
+  /** Porte di uscita in cui può finire un gestore: vertice → uid del punto "vai a" e chiave nel piano. */
+  exits?: Map<string, { uid: string; key: string }>;
   props: (p: SnapProcessor) => Record<string, string>;
   draft: StructureDraft;
   /** Gestori già usati in questo scope (non si riusano due volte nello stesso process group). */
@@ -56,6 +59,8 @@ interface Built {
   usersOf: Map<string, string[]>;
   entryEdges: ImpEdge[];
   internalEdges: ImpEdge[];
+  /** Connessioni dall'ultima tappa alla porta di uscita (il "vai a" del gestore). */
+  exitEdges: ImpEdge[];
 }
 
 const serviceOnly = (e: ImpEdge) => e.conn.rels.length > 0 && e.conn.rels.every((r) => mainPriority(r) === 100);
@@ -75,6 +80,7 @@ function attempt(ctx: Ctx, excluded: Set<string>): HandlerImport | { exclude: st
   const outsOf = (v: string) => edges.filter((e) => e.from === v && e.to !== v);
   const insOf = (v: string) => edges.filter((e) => e.to === v && e.from !== v);
   const isProc = (v: string) => vertices.get(v)?.kind === 'processor';
+  const exits = ctx.exits ?? new Map<string, { uid: string; key: string }>();
 
   // 1. candidati: processor o funnel, al massimo un'uscita, nessun loop, nessuna connessione verso l'esterno
   const H = new Set<string>();
@@ -82,13 +88,16 @@ function attempt(ctx: Ctx, excluded: Set<string>): HandlerImport | { exclude: st
     if (c.kind === 'group' || excluded.has(v) || ctx.unmanagedOut.has(v)) continue;
     if (edges.some((e) => e.from === v && e.to === v)) continue;
     const outs = new Set(outsOf(v).map((e) => e.to));
-    if (outs.size > 1 || [...outs].some((t) => ctx.ports.has(t))) continue;
+    if (outs.size > 1 || [...outs].some((t) => ctx.ports.has(t) && !exits.has(t))) continue;
     const ins = insOf(v);
     if (!ins.length || ins.some((e) => ctx.ports.has(e.from))) continue;
     H.add(v);
   }
   // 2. restringo finché tutto torna
   const extOf = (v: string) => insOf(v).filter((e) => !H.has(e.from));
+  /** Tappa dopo (dentro il gestore) e uscita verso una porta (dopo l'ultima tappa). */
+  const nextOf = (v: string) => outsOf(v).find((e) => H.has(e.to));
+  const exitOf = (v: string) => outsOf(v).find((e) => exits.has(e.to));
   let changed = true;
   while (changed) {
     changed = false;
@@ -96,9 +105,10 @@ function attempt(ctx: Ctx, excluded: Set<string>): HandlerImport | { exclude: st
       const out = outsOf(v)[0];
       const ext = extOf(v);
       const internal = insOf(v).filter((e) => H.has(e.from));
-      const finalShared = !out && new Set(ext.map((e) => e.from)).size >= 2;
+      const final = !out || exits.has(out.to);
+      const finalShared = final && new Set(ext.map((e) => e.from)).size >= 2;
       const ok =
-        (!out || H.has(out.to)) &&
+        (final || H.has(out.to)) &&
         (ext.length > 0) !== (internal.length > 0) &&
         ext.every((e) => isProc(e.from) && (finalShared || serviceOnly(e)));
       if (!ok) {
@@ -115,7 +125,7 @@ function attempt(ctx: Ctx, excluded: Set<string>): HandlerImport | { exclude: st
   for (const v of H) {
     if (!extOf(v).length) continue;
     let d = 0;
-    for (let cur: string | undefined = v; cur; cur = outsOf(cur)[0]?.to, d++) {
+    for (let cur: string | undefined = v; cur; cur = nextOf(cur)?.to, d++) {
       if (depth.has(cur) && depth.get(cur) !== d) conflict.add(cur);
       depth.set(cur, Math.max(depth.get(cur) ?? 0, d));
       if (d > H.size) break;
@@ -125,13 +135,13 @@ function attempt(ctx: Ctx, excluded: Set<string>): HandlerImport | { exclude: st
   const parent = new Map([...H].map((v) => [v, v]));
   const find = (v: string): string => (parent.get(v) === v ? v : find(parent.get(v)!));
   for (const v of H) {
-    const out = outsOf(v)[0];
+    const out = nextOf(v);
     if (out) parent.set(find(out.to), find(v));
   }
   const ccs = new Map<string, string[]>();
   for (const v of H) ccs.set(find(v), [...(ccs.get(find(v)) ?? []), v]);
 
-  const nonFinal = (cc: string[]) => cc.filter((v) => outsOf(v).length);
+  const nonFinal = (cc: string[]) => cc.filter((v) => nextOf(v));
   const bad: string[] = [];
   const usersOf = new Map<string, string[]>();
   const shapes: { cc: string[]; sig: string; stages: string[][] }[] = [];
@@ -141,7 +151,9 @@ function attempt(ctx: Ctx, excluded: Set<string>): HandlerImport | { exclude: st
     let ok = cc.every((v) => depth.has(v) && !conflict.has(v));
     if (ok) for (const v of cc) stages[depth.get(v)!].push(v);
     // le strade finiscono tutte all'ultima tappa
-    ok &&= cc.every((v) => (outsOf(v).length ? depth.get(v)! < n - 1 : depth.get(v) === n - 1));
+    ok &&= cc.every((v) => (nextOf(v) ? depth.get(v)! < n - 1 : depth.get(v) === n - 1));
+    // dopo l'ultima tappa: tutti verso la stessa porta di uscita, o nessuno
+    if (ok) ok = new Set(stages[n - 1].map((v) => exitOf(v)?.to ?? '')).size === 1;
     // stesso tipo per tappa, stesse relationship verso la tappa dopo
     const sigs: unknown[] = [];
     if (ok)
@@ -175,13 +187,13 @@ function attempt(ctx: Ctx, excluded: Set<string>): HandlerImport | { exclude: st
   const bySig = new Map<string, typeof shapes>();
   for (const s of shapes) bySig.set(s.sig, [...(bySig.get(s.sig) ?? []), s]);
   for (const group of bySig.values()) {
-    const together = infer(ctx, group.map((g) => g.stages), usersOf, outsOf, extOf, edges);
+    const together = infer(ctx, group.map((g) => g.stages), usersOf, outsOf, extOf, edges, exits);
     if (together) {
       built.push(together);
       continue;
     }
     for (const g of group) {
-      const alone = infer(ctx, [g.stages], usersOf, outsOf, extOf, edges);
+      const alone = infer(ctx, [g.stages], usersOf, outsOf, extOf, edges, exits);
       if (alone) built.push(alone);
       else {
         const nf = nonFinal(g.cc);
@@ -235,6 +247,7 @@ function attempt(ctx: Ctx, excluded: Set<string>): HandlerImport | { exclude: st
           done.add(key);
         };
         for (const e of b.internalEdges) bindConn(keyOf.get(e.from)!, keyOf.get(e.to)!, e.conn.id);
+        for (const e of b.exitEdges) bindConn(keyOf.get(e.from)!, exits.get(e.to)!.key, e.conn.id);
         for (const e of b.entryEdges) bindConn(uid(e.from), keyOf.get(e.to)!, e.conn.id);
       }
     },
@@ -255,6 +268,7 @@ function infer(
   outsOf: (v: string) => ImpEdge[],
   extOf: (v: string) => ImpEdge[],
   edges: ImpEdge[],
+  exits: Map<string, { uid: string; key: string }>,
 ): Built | undefined {
   const n = parts[0].length;
   const byStage = Array.from({ length: n }, (_, k) => parts.flatMap((p) => p[k]));
@@ -367,6 +381,8 @@ function infer(
     }
   }
   const all = new Set(byStage.flat());
+  const exitEdges = edges.filter((e) => byStage[n - 1].includes(e.from) && exits.has(e.to));
+  if (exitEdges.length) sink.goto = exits.get(exitEdges[0].to)!.uid;
   return {
     sink,
     byStage,
@@ -374,6 +390,7 @@ function infer(
     usersOf,
     entryEdges: edges.filter((e) => byStage[0].includes(e.to) && !all.has(e.from)),
     internalEdges: edges.filter((e) => all.has(e.from) && all.has(e.to)),
+    exitEdges,
   };
 }
 
@@ -381,6 +398,7 @@ function infer(
 export function sinkSignature(s: Sink): string {
   return JSON.stringify([
     s.name,
+    s.goto ?? '',
     s.stages.map((st, k) => {
       const h = st.handler;
       const props = h.kind === 'processor' ? Object.entries(h.properties).sort(([a], [b]) => a.localeCompare(b)) : [];

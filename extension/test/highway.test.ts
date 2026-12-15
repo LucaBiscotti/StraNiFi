@@ -14,6 +14,7 @@ import {
   riskOf,
   SAMPLE_ATTR,
   decoderProps,
+  durationText,
   fromBase64,
   MAX_SAVED_SAMPLE,
   passed,
@@ -22,10 +23,14 @@ import {
   recentProcs,
   sampleFromBytes,
   suiteOf,
+  paramRefs,
+  paramsOf,
+  timingOf,
   type HwGraph,
   type RunResult,
 } from '../src/model/highway.ts';
 import { isParamCtxDenied, planRun } from '../src/model/highway-run.ts';
+import { arrivalsStep, parseStatus } from '../src/model/highway-original.ts';
 import type { CatalogLike, PropDesc } from '../src/nifi/catalog.ts';
 import { DEFAULT_QUEUE, type SnapComponent, type SnapConnection, type Snapshot } from '../src/nifi/snapshot.ts';
 
@@ -376,3 +381,127 @@ test('Highway: riconosce il 403 di un parameter context che l\'utente non può v
 function nifiError(status: number, body: string, method: string, path: string) {
   return Object.assign(new Error(`${method} ${path} -> ${status}: ${body.slice(0, 300)}`), { status, body, method, path });
 }
+
+test('TEMPO: partenza e traguardo obbligatori; il traguardo deve essere raggiungibile; niente minimo né massimo', () => {
+  const g = flow();
+  const base = { ...defaultTest(), minOut: 3, maxOut: 5 };
+  const noEnd = planRun(g, { ...base, sel: { start: 'UA', ends: [], excluded: [] } }, undefined, true);
+  assert.ok('error' in noEnd && /traguardo/.test(noEnd.error), 'serve il traguardo');
+  const cut = planRun(g, { ...base, sel: { start: 'UA', ends: ['PUT'], excluded: ['ROUTE'] } }, undefined, true);
+  assert.ok('error' in cut && /non si raggiunge/.test(cut.error), 'traguardo oltre un componente escluso');
+  const p = planRun(g, { ...base, keepSchedule: true, sel: { start: 'UA', ends: ['PUT'], excluded: [] } }, undefined, true);
+  assert.ok(!('error' in p));
+  assert.deepEqual(p.finish, ['PUT']);
+  assert.equal(p.keepSchedule, true);
+  assert.equal(p.maxOut, undefined, 'il cronometro aspetta tutti: il massimo di FLOW non vale');
+  assert.equal(p.minOut, undefined);
+  // PUT ha success e failure terminate: nel test sono catturate e fanno parte del traguardo
+  assert.deepEqual(p.exits.filter((x) => p.finish!.includes(x.nodeId)).map((x) => x.key), ['PUT|success', 'PUT|failure']);
+  const flowPlan = planRun(g, { ...base, sel: { start: 'UA', ends: ['PUT'], excluded: [] } });
+  assert.ok(!('error' in flowPlan) && flowPlan.finish === undefined && flowPlan.maxOut === 5, 'FLOW resta com\'era');
+});
+
+test('TEMPO: tempo esatto dai tempi di coda di NiFi, anche con uno split (i figli ereditano la nascita)', () => {
+  // elenco fatto all'istante 10000: partiti a 10000-5000 = 5000, arrivati a 7000, 7500 e 8200
+  const at = 10000;
+  const t = timingOf({
+    startedAt: 4800,
+    lastSeenAt: 8400,
+    pollMs: 200,
+    finish: [
+      { label: 'PUT · success', count: 2, listed: [{ at, queuedMs: 3000, lineageMs: 5000 }, { at, queuedMs: 1800, lineageMs: 5000 }] },
+      { label: 'PUT · failure', count: 1, listed: [{ at: at + 300, queuedMs: 2800, lineageMs: 5300 }] },
+    ],
+    others: [{ label: 'Split · original', count: 1, terminated: true }],
+    stuck: 0,
+    stop: 'done',
+  });
+  assert.equal(t.how, 'nifi');
+  assert.equal(t.totalMs, 3200, "dall'inizio (5000) all'ultimo arrivo (8200)");
+  assert.equal(t.firstMs, 2000);
+  assert.equal(t.complete, true, "l'original terminato nel flusso vero non conta come perso");
+  assert.deepEqual(t.arrived, [{ label: 'PUT · success', count: 2 }, { label: 'PUT · failure', count: 1 }]);
+});
+
+test('TEMPO: oltre 100 flowfile vale l\'ultimo arrivo visto; chi esce altrove o resta dentro rende il tempo parziale', () => {
+  const listed = Array.from({ length: 100 }, (_, i) => ({ at: 20000, queuedMs: 15000 - i * 10, lineageMs: 16000 }));
+  const t = timingOf({
+    startedAt: 3900,
+    lastSeenAt: 9100,
+    pollMs: 250,
+    finish: [{ label: 'Log · success', count: 250, listed }],
+    others: [{ label: 'Route · unmatched', count: 2, terminated: false }],
+    stuck: 1,
+    stop: 'idle',
+  });
+  assert.equal(t.how, 'poll');
+  assert.equal(t.totalMs, 9100 - 4000, 'partenza dai tempi di NiFi, arrivo dal controllo');
+  assert.equal(t.precisionMs, 250);
+  assert.equal(t.complete, false);
+  const none = timingOf({ startedAt: 0, pollMs: 200, finish: [{ label: 'x', count: 0, listed: [] }], others: [], stuck: 3, stop: 'timeout' });
+  assert.equal(none.totalMs, undefined, 'niente arrivato: niente tempo');
+  assert.equal(none.complete, false);
+});
+
+test('TEMPO: durate leggibili', () => {
+  assert.equal(durationText(850), '850 ms');
+  assert.equal(durationText(3210), '3,21 s');
+  assert.equal(durationText(12440), '12,4 s');
+  assert.equal(durationText(185000), '3 min 05 s');
+});
+
+test('parametri #{…}: nomi semplici e tra apici, ## è testo; sensibile se citato da una property sensibile', () => {
+  assert.deepEqual(paramRefs("jdbc:#{db.host}:#{'porta db'}/x ##{non} #{db.host}"), ['db.host', 'porta db']);
+  assert.deepEqual(paramRefs(null), []);
+  const g = flow();
+  const nodes = g.nodes.map((n) =>
+    n.id === 'UA' ? { ...n, properties: { a: '#{utente}', pwd: '#{segreto}' }, sensitive: ['pwd'] } : n.id === 'PUT' ? { ...n, properties: { dir: '/data/#{utente}' } } : n,
+  );
+  assert.deepEqual(paramsOf(nodes), [
+    { name: 'segreto', sensitive: true },
+    { name: 'utente', sensitive: false },
+  ]);
+});
+
+test('parametri per il test: i valori sensibili non vengono salvati nel browser', () => {
+  const t = { ...defaultTest(), params: [{ name: 'utente', value: 'mario' }, { name: 'segreto', value: 'x', sensitive: true }] };
+  const saved = persistableTests({ a: t }).a;
+  assert.deepEqual(saved.params, [{ name: 'utente', value: 'mario' }, { name: 'segreto', value: '', sensitive: true }]);
+  assert.equal(t.params[1].value, 'x', 'in memoria il valore resta');
+});
+
+test('TEMPO sui processor originali: partenza e traguardo processor, niente disabilitati, sorgente non già in esecuzione', () => {
+  const g = flow();
+  const sel = { start: 'UA', ends: ['PUT'], excluded: [] };
+  const p = planRun(g, { ...defaultTest(), original: true, sel }, undefined, true);
+  assert.ok(!('error' in p) && p.original === true && p.finish![0] === 'PUT');
+  const toFunnel = planRun(g, { ...defaultTest(), original: true, sel: { start: 'UA', ends: ['F'], excluded: [] } }, undefined, true);
+  assert.ok('error' in toFunnel, 'un funnel senza uscite non può essere il traguardo');
+  g.nodes.find((n) => n.id === 'ROUTE')!.state = 'DISABLED';
+  const off = planRun(g, { ...defaultTest(), original: true, sel }, undefined, true);
+  assert.ok('error' in off && /disabilitati: ROUTE/.test(off.error));
+  const g2 = flow();
+  g2.nodes.find((n) => n.id === 'GEN')!.state = 'RUNNING';
+  const src = planRun(g2, { ...defaultTest(), samples: [], original: true, sel: { start: 'GEN', ends: ['PUT'], excluded: [] } }, undefined, true);
+  assert.ok('error' in src && /già in esecuzione/.test(src.error));
+  const copy = planRun(g, { ...defaultTest(), sel }, undefined, true);
+  assert.ok('error' in copy || copy.original === undefined, 'senza la spunta resta la copia');
+});
+
+test('TEMPO sui processor originali: arrivi dai contatori dei 5 minuti, senza perdere quelli già visti', () => {
+  let a = { total: 0, base: 40 };
+  a = arrivalsStep(a.total, a.base, 43); // 3 arrivi
+  assert.deepEqual(a, { total: 3, base: 43 });
+  a = arrivalsStep(a.total, a.base, 30); // traffico vecchio uscito dalla finestra
+  assert.deepEqual(a, { total: 3, base: 30 });
+  a = arrivalsStep(a.total, a.base, 32);
+  assert.equal(a.total, 5);
+  const st = parseStatus({
+    connectionStatusSnapshots: [{ connectionStatusSnapshot: { id: 'c1', flowFilesQueued: 4 } }],
+    processorStatusSnapshots: [{ processorStatusSnapshot: { id: 'PUT', activeThreadCount: 1, flowFilesIn: 9 } }],
+    processGroupStatusSnapshots: [{ processGroupStatusSnapshot: { processorStatusSnapshots: [{ processorStatusSnapshot: { id: 'X', flowFilesIn: 2 } }] } }],
+  });
+  assert.equal(st.queued.get('c1'), 4);
+  assert.deepEqual(st.procs.get('PUT'), { threads: 1, in: 9 });
+  assert.equal(st.procs.get('X')?.in, 2, 'anche dentro i sottogruppi');
+});

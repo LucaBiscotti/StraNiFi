@@ -9,6 +9,7 @@ import { AiSend } from '../nifai/AiSend.tsx';
 import {
   attrDiff,
   checkAttr,
+  durationText,
   evaluate,
   prettyContent,
   SAMPLE_ATTR,
@@ -19,6 +20,7 @@ import {
   type Outcome,
   type RunResult,
   type Sample,
+  type Timing,
 } from '../../model/highway.ts';
 
 const STOP: Record<RunResult['stop'], string> = {
@@ -28,6 +30,66 @@ const STOP: Record<RunResult['stop'], string> = {
   timeout: 'tempo scaduto',
   cancelled: 'interrotto',
 };
+
+/** TEMPO: il cronometro, e chi non è arrivato al traguardo. */
+function TimingPanel({ t, stop, keepSchedule, original }: { t: Timing; stop: RunResult['stop']; keepSchedule?: boolean; original?: boolean }) {
+  const arrived = t.arrived.reduce((n, a) => n + a.count, 0);
+  const lost = t.elsewhere.filter((e) => !e.terminated);
+  const dropped = t.elsewhere.filter((e) => e.terminated);
+  return (
+    <div class={'timing ' + (t.complete ? 'good' : 'bad')}>
+      <div class="timing-main">
+        <span class="timing-clock">⏱ {t.totalMs !== undefined ? (t.how === 'poll' ? '~' : '') + durationText(t.totalMs) : '—'}</span>
+        <span class="muted">dalla partenza all'ultimo flowfile arrivato al traguardo</span>
+      </div>
+      {t.totalMs !== undefined && (
+        <div class="muted">
+          {arrived} flowfile arrivati
+          {t.firstMs !== undefined ? ` · primo arrivo dopo ${durationText(t.firstMs)}` : ''}
+          {t.totalMs > 0 ? ` · ${((arrived * 1000) / t.totalMs).toFixed(1).replace('.', ',')} al secondo` : ''}
+        </div>
+      )}
+      {t.arrived.length > 1 && (
+        <ul>
+          {t.arrived.map((a, i) => (
+            <li key={i}>
+              {a.label}: {a.count}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div>{t.complete ? '✓ Tutti i flowfile partiti sono arrivati al traguardo.' : '⚠ Non tutti i flowfile partiti sono arrivati al traguardo: il tempo è parziale.'}</div>
+      {stop !== 'done' && <div class="muted">Il test si è fermato prima della fine: {STOP[stop]}.</div>}
+      {lost.length > 0 && (
+        <div>
+          Usciti dal percorso senza arrivare:
+          <ul>
+            {lost.map((e, i) => (
+              <li key={i}>
+                {e.label}: {e.count}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {t.stuck > 0 && <div>Rimasti dentro il percorso: {t.stuck}</div>}
+      {dropped.length > 0 && (
+        <div class="muted">
+          Finiti per strada su relationship terminate (nel flusso vero si fermano lì):{' '}
+          {dropped.map((e) => `${e.label} (${e.count})`).join(', ')}
+        </div>
+      )}
+      <div class="muted">
+        {original
+          ? `Sui processor originali: l'ultimo arrivo è quello visto dal controllo periodico dei contatori del traguardo (± ${durationText(t.precisionMs ?? 0)}). Chi esce dal percorso senza arrivare non si vede.`
+          : t.how === 'nifi'
+            ? 'Misurato con i tempi di coda di NiFi, al millisecondo.'
+            : `Misura approssimata (± ${durationText(t.precisionMs ?? 0)}): più di 100 flowfile al traguardo, l'ultimo arrivo è quello visto dal controllo periodico.`}{' '}
+        {original ? '' : keepSchedule ? 'I processor hanno girato con lo scheduling del flusso vero.' : 'Nella copia i processor girano senza attese di scheduling (0 s).'}
+      </div>
+    </div>
+  );
+}
 
 const mark = (ok: boolean | null) => (ok === true ? '✓' : ok === false ? '✗' : '–');
 
@@ -251,6 +313,7 @@ export function Results({ result, test, onUseAsSample, onRemoveKept, start, cata
         </div>
       )}
       {result.error && <div class="error">{result.error}</div>}
+      {result.timing && <TimingPanel t={result.timing} stop={result.stop} keepSchedule={test.keepSchedule} original={result.timing.original} />}
       {start && <AiDebug key={start.id} start={start} catalog={catalog} test={test} result={result} outcomes={outcomes} flow={flow} />}
       {outcomes.length > 0 && (
         <ul class="outcomes">

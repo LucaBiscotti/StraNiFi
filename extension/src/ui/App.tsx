@@ -10,6 +10,7 @@ import { loadAiTexts, loadDraft, saveDraft } from '../storage.ts';
 import { closeTopSubWindow, hasSubWindow, setDialogCloser } from './dialog.ts';
 import { Header } from './Header.tsx';
 import { HighwayDialog } from './highway/HighwayDialog.tsx';
+import { hwRun, setHwRun, useHwRun } from './highway/run-store.ts';
 import { X_SVG } from './icons.tsx';
 import { BoringTab } from './boring/BoringTab.tsx';
 import { LifeTab } from './life/LifeTab.tsx';
@@ -61,7 +62,34 @@ export function App(props: AppProps) {
     };
   }, [open]);
 
-  if (!open) return null;
+  const hw = useHwRun();
+  if (!open) {
+    // Autostrade chiusa con un test in corso (o appena finito): il test va avanti, qui un promemoria.
+    if (!hw.running && !hw.doneUnseen) return null;
+    return (
+      <div class={'hw-bg' + (hw.running ? '' : hw.doneUnseen?.ok ? ' ok' : ' ko')}>
+        <span class="grow">{hw.running ? (
+          <>
+            <b>Autostrade</b> · <span>{hw.running}</span>
+          </>
+        ) : (
+          hw.doneUnseen!.text
+        )}</span>
+        <button class="btn small" onClick={() => setOpen('highway')}>
+          {hw.running ? 'Apri' : 'Vedi i risultati'}
+        </button>
+        {hw.running ? (
+          <button class="btn small" onClick={() => (hwRun().cancel.cancelled = true)}>
+            Ferma
+          </button>
+        ) : (
+          <button class="btn small" title="Chiudi" onClick={() => setHwRun({ doneUnseen: undefined })}>
+            ✕
+          </button>
+        )}
+      </div>
+    );
+  }
   const close = () => setOpen(null);
   setDialogCloser(close);
   return (

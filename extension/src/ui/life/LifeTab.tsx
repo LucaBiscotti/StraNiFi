@@ -1,14 +1,28 @@
-// Life: un processor alla volta (PREV / NEXT), con property, scheduling ed editor dedicati.
+// Life: un processor alla volta (PREV / NEXT), con property, scheduling ed editor dedicati;
+// oppure un process group, con le sue impostazioni.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { UiAdapter } from '../../adapters/adapter.ts';
 import type { Plan } from '../../model/compile.ts';
 import { mergeFresh, specialEditor, type SpecialEditor } from '../../model/life.ts';
-import { findNode, nodeScopes, processorsInOrder, type ProcessorNode, type StructureDraft } from '../../model/structure.ts';
+import {
+  findNode,
+  HOME,
+  nodeScopes,
+  processorsInOrder,
+  walkDraft,
+  type GroupNode,
+  type GroupSettingKey,
+  type GroupSettings,
+  type ProcessorNode,
+  type StructureDraft,
+} from '../../model/structure.ts';
 import type { NiFiApi } from '../../nifi/api.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
-import { parseFlow } from '../../nifi/snapshot.ts';
+import { groupSettingsOf, parseFlow } from '../../nifi/snapshot.ts';
+import { GroupForm, type GroupConfig } from './GroupForm.tsx';
+import { FindBar, useFindShortcut, type FindItem } from '../FindBar.tsx';
 import { shortType } from '../../nifi/types.ts';
 import { SyncBar } from '../SyncBar.tsx';
 import { LogButton } from '../LogButton.tsx';
@@ -55,8 +69,15 @@ interface Remote {
 
 export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focus, setFocus, onBack, onNext }: Props) {
   const procs = processorsInOrder(draft);
+  const groups: GroupNode[] = [];
+  walkDraft(draft, (n) => n.kind === 'group' && groups.push(n));
+  // Un process group scelto (dalla mappa, dall'elenco, da Structure o con Ctrl+F) si configura qui come un processor.
+  // Anche il process group del flusso (quello in cui si sta), in cima all'elenco dei gruppi.
+  const atHome = focus === HOME;
+  const group = groups.find((g) => g.uid === focus);
   const idx = Math.max(0, procs.findIndex((p) => p.uid === focus));
-  const node: ProcessorNode | undefined = procs[idx];
+  const node: ProcessorNode | undefined = group || atHome ? undefined : procs[idx];
+  const [finding, setFinding] = useFindShortcut();
   const def = node ? catalog.processor(node.ref) : undefined;
   const special = node ? specialEditor(node.ref.type) : undefined;
   // Il riquadro delle funzioni EL serve dove almeno una property accetta l'Expression Language.
@@ -104,6 +125,191 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
     };
   }, [node?.uid, node && draft.bindings[node.uid]]);
 
+  // Gruppo del flusso: quello legato; se si crea, il gruppo aperto (o nessuno: lo crea il flusso, col suo nome).
+  const newHome = !draft.target && draft.wrapInGroup;
+  const [currentGroup, setCurrentGroup] = useState<string | undefined>();
+  useEffect(() => {
+    if (atHome && !draft.target && !draft.wrapInGroup) adapter.currentGroupId().then(setCurrentGroup, () => setCurrentGroup(undefined));
+  }, [atHome, !!draft.target, draft.wrapInGroup]);
+  const homeId = draft.target?.groupId ?? (draft.wrapInGroup ? undefined : currentGroup);
+
+  // Process group che esiste su NiFi: impostazioni attuali (quelle non cambiate in StraNiFi).
+  const groupId = group ? draft.bindings[group.uid] : atHome ? homeId : undefined;
+  const [groupFailed, setGroupFailed] = useState('');
+  useEffect(() => {
+    setGroupFailed('');
+    if ((!group && !atHome) || !groupId) return;
+    const uid = group?.uid;
+    let alive = true;
+    const merge = (cur: GroupConfig, fresh: GroupSettings) => {
+      const next = { ...fresh };
+      for (const k of cur.settingsTouched ?? []) (next as any)[k] = cur.settings?.[k as GroupSettingKey];
+      if (JSON.stringify(next) !== JSON.stringify(cur.settings ?? {})) cur.settings = next;
+    };
+    api
+      .get(`/process-groups/${groupId}`)
+      .then((res: any) => {
+        if (!alive) return;
+        const fresh = groupSettingsOf(res.component);
+        update((d) => {
+          if (!uid) {
+            d.home ??= {};
+            if (!d.home.nameTouched && d.home.name !== res.component?.name) d.home.name = res.component?.name;
+            merge(d.home, fresh);
+            return;
+          }
+          const n = findNode(d, uid)?.node;
+          if (n?.kind === 'group') merge(n, fresh);
+        });
+      })
+      .catch((e: Error) => alive && setGroupFailed(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [group?.uid, atHome, groupId]);
+
+  const findItems: FindItem[] = [
+    ...procs.map((p) => ({ uid: p.uid, name: p.name, sub: catalog.processor(p.ref)?.shortName ?? shortType(p.ref.type) })),
+    ...groups.map((g) => ({ uid: g.uid, name: g.name, sub: 'Process group' })),
+    { uid: HOME, name: (!draft.target && draft.wrapInGroup ? draft.name : (draft.home?.name ?? draft.target?.name)) || 'Gruppo del flusso', sub: 'Process group del flusso' },
+  ];
+  const finder = finding && (
+    <FindBar
+      items={findItems}
+      onPick={(uid) => {
+        setFocus(uid);
+        setFinding(false);
+      }}
+      onClose={() => setFinding(false)}
+    />
+  );
+  const groupChanged = (g: GroupConfig & { nameTouched?: boolean }) => (g.settingsTouched?.length ?? 0) > 0 || !!g.nameTouched;
+  const homeName = (newHome ? draft.name : (draft.home?.name ?? draft.target?.name)) || 'Gruppo del flusso';
+  const lists = (current: string) => (
+    <>
+      <h3>Processor</h3>
+      <ul class="proc-list">
+        {procs.map((p, i) => (
+          <li key={p.uid} class={p.uid === current ? 'on' : ''} onClick={() => setFocus(p.uid)}>
+            <span class="n">{i + 1}</span>
+            <span class="grow">
+              {p.name}
+              {p.name !== (catalog.processor(p.ref)?.shortName ?? shortType(p.ref.type)) && (
+                <span class="muted"> {catalog.processor(p.ref)?.shortName ?? shortType(p.ref.type)}</span>
+              )}
+            </span>
+            {((p.touched?.length ?? 0) > 0 || !!p.schedulingTouched) && <span class="chg" title="Modificato, da applicare" />}
+          </li>
+        ))}
+      </ul>
+      <>
+        <h3>Process group</h3>
+        <ul class="proc-list">
+          <li class={current === HOME ? 'on' : ''} onClick={() => setFocus(HOME)} title="Il process group che contiene il flusso">
+            <span class="n">▣</span>
+            <span class="grow">
+              {homeName}
+              <span class="muted"> questo flusso</span>
+            </span>
+            {draft.home && groupChanged(draft.home) && <span class="chg" title="Modificato, da applicare" />}
+          </li>
+            {groups.map((g) => (
+              <li key={g.uid} class={g.uid === current ? 'on' : ''} onClick={() => setFocus(g.uid)}>
+                <span class="n">▣</span>
+                <span class="grow">{g.name}</span>
+                {groupChanged(g) && <span class="chg" title="Modificato, da applicare" />}
+              </li>
+            ))}
+        </ul>
+      </>
+    </>
+  );
+
+  if (group || atHome) {
+    // Il gruppo del flusso è il primo; poi quelli della bozza.
+    const cycle = [HOME, ...groups.map((g) => g.uid)];
+    const gi = cycle.indexOf(atHome ? HOME : group!.uid);
+    const editGroup = (fn: (n: GroupConfig) => void) =>
+      update((d) => {
+        if (atHome) fn((d.home ??= {}));
+        else {
+          const n = findNode(d, group!.uid)?.node;
+          if (n?.kind === 'group') fn(n);
+        }
+      });
+    const rename = (v: string) =>
+      update((d) => {
+        if (atHome && newHome) d.name = v;
+        else if (atHome) {
+          d.home ??= {};
+          d.home.name = v;
+          d.home.nameTouched = true;
+        } else {
+          const n = findNode(d, group!.uid)?.node;
+          if (n?.kind === 'group') n.name = v;
+        }
+      });
+    const config: GroupConfig = atHome ? (draft.home ?? {}) : group!;
+    const title = atHome ? (newHome ? draft.name : (draft.home?.name ?? draft.target?.name ?? '')) : group!.name;
+    const gScope = atHome ? '' : (nodeScopes(draft).get(group!.uid) ?? '');
+    const gScopeName = gScope ? (findNode(draft, gScope)?.node.name ?? '') : homeName;
+    const goG = (delta: number) => setFocus(cycle[(gi + delta + cycle.length) % cycle.length]);
+    const key = atHome ? HOME : group!.uid;
+    const sub = atHome
+      ? newHome
+        ? ' · nuovo, creato col nome del flusso'
+        : draft.target
+          ? ' · quello legato alla bozza'
+          : ' · quello aperto ora su NiFi'
+      : groupId
+        ? ' · esiste su NiFi'
+        : ' · nuovo';
+    return (
+      <>
+        {finder}
+        <div class="life">
+          <div class="life-main">
+            <div class="life-head">
+              <button class="btn" onClick={() => goG(-1)} title="Process group precedente">
+                ← PREV
+              </button>
+              <div class="grow life-title">
+                <input type="text" class="name-input" value={title} onInput={(e) => rename((e.target as HTMLInputElement).value)} />
+                <div class="muted">
+                  {atHome ? 'Gruppo del flusso' : 'Process group'} · {gi + 1} di {cycle.length}
+                  {sub}
+                  {atHome && draft.home?.nameTouched ? ' · nome da applicare' : ''}
+                </div>
+              </div>
+              <button class="btn" onClick={() => goG(1)} title="Process group successivo">
+                NEXT →
+              </button>
+            </div>
+            <div class="life-content" key={key}>
+              {groupFailed && <div class="error">Non riesco a leggere il process group da NiFi: {groupFailed}</div>}
+              <GroupForm node={config} bound={!!groupId} info={info} api={api} edit={editGroup} />
+            </div>
+          </div>
+          <div class="life-side">
+            <h3>{gScope ? `Nel gruppo "${gScopeName}"` : `Flusso "${gScopeName}"`}</h3>
+            <MiniMap plan={plan} scope={gScope} current={key} onPick={setFocus} />
+            {lists(key)}
+          </div>
+        </div>
+        <div class="footer">
+          <button class="btn" onClick={onBack}>
+            ← Structure
+          </button>
+          <LogButton warnings={plan.warnings} />
+          <SyncBar draft={draft} plan={plan} update={update} api={api} adapter={adapter} info={info} disabled={!procs.length && !groups.length} />
+          <button class="btn" onClick={onNext}>
+            Boring stuff →
+          </button>
+        </div>
+      </>
+    );
+  }
+
   if (!node) {
     return (
       <>
@@ -133,6 +339,7 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
 
   return (
     <>
+      {finder}
       <div class="life">
         <div class="life-main">
           <div class="life-head">
@@ -232,21 +439,7 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
         <div class="life-side">
           <h3>{scope ? `Nel gruppo "${scopeName}"` : `Flusso "${scopeName}"`}</h3>
           <MiniMap plan={plan} scope={scope} current={node.uid} onPick={setFocus} />
-          <h3>Processor</h3>
-          <ul class="proc-list">
-            {procs.map((p, i) => (
-              <li key={p.uid} class={p.uid === node.uid ? 'on' : ''} onClick={() => setFocus(p.uid)}>
-                <span class="n">{i + 1}</span>
-                <span class="grow">
-                  {p.name}
-                  {p.name !== (catalog.processor(p.ref)?.shortName ?? shortType(p.ref.type)) && (
-                    <span class="muted"> {catalog.processor(p.ref)?.shortName ?? shortType(p.ref.type)}</span>
-                  )}
-                </span>
-                {changed(p) && <span class="chg" title="Modificato, da applicare" />}
-              </li>
-            ))}
-          </ul>
+          {lists(node.uid)}
           <CopyProps draft={draft} catalog={catalog} node={node} update={update} />
         </div>
       </div>

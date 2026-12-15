@@ -1,6 +1,6 @@
 // Fotografia di un process group (e dei suoi sottogruppi) in una forma semplice e indipendente dalla versione.
 
-import type { QueueSettings, Scheduling } from '../model/structure.ts';
+import { GROUP_SETTING_KEYS, type GroupSettings, type QueueSettings, type Scheduling } from '../model/structure.ts';
 import type { NiFiApi } from './api.ts';
 import type { Bundle, Position } from './types.ts';
 
@@ -40,9 +40,27 @@ export interface SnapOther {
   name: string;
   position: Position;
   state?: string;
+  /** Solo i process group: impostazioni del pannello "Configure". */
+  settings?: GroupSettings;
 }
 
 export type SnapComponent = SnapProcessor | SnapOther;
+
+/** Impostazioni lette da un ProcessGroupDTO di NiFi (solo i campi che NiFi ha mandato). */
+export function groupSettingsOf(c: any): GroupSettings {
+  const s: GroupSettings = {};
+  if (!c || typeof c !== 'object') return s;
+  for (const k of GROUP_SETTING_KEYS) {
+    if (k === 'parameterContext') continue;
+    if (c[k] !== undefined && c[k] !== null) (s as any)[k] = c[k];
+  }
+  if (typeof s.comments === 'string' && !s.comments) delete s.comments;
+  const ctx = c.parameterContext;
+  if (ctx?.id) s.parameterContext = { id: ctx.id, name: ctx.component?.name ?? ctx.id };
+  // Dalla 1.12 (concurrency) NiFi conosce i parameter context: senza il campo, il gruppo non ne ha.
+  else if (c.flowfileConcurrency !== undefined) s.parameterContext = null;
+  return s;
+}
 
 export interface SnapEndpoint {
   id: string;
@@ -110,7 +128,13 @@ export function parseFlow(groupId: string, name: string, flow: any): Snapshot {
   for (const e of flow.outputPorts ?? [])
     components.push({ id: e.id, kind: 'output-port', name: e.component?.name ?? 'out', position: e.component?.position ?? e.position, state: e.component?.state });
   for (const e of flow.processGroups ?? [])
-    components.push({ id: e.id, kind: 'group', name: e.component?.name ?? '', position: e.component?.position ?? e.position });
+    components.push({
+      id: e.id,
+      kind: 'group',
+      name: e.component?.name ?? '',
+      position: e.component?.position ?? e.position,
+      settings: groupSettingsOf(e.component),
+    });
 
   const connections: SnapConnection[] = [];
   for (const e of flow.connections ?? []) {
@@ -290,4 +314,13 @@ export async function fetchBoring(api: NiFiApi, groupId: string): Promise<Boring
     }
   }
   return { services, parameterContext, groupNames, variables };
+}
+
+/** Parameter context che l'utente può scegliere (quelli che può leggere), in ordine di nome. */
+export async function fetchParameterContexts(api: NiFiApi): Promise<{ id: string; name: string }[]> {
+  const res = await api.get('/flow/parameter-contexts');
+  return ((res.parameterContexts ?? []) as any[])
+    .filter((c) => c.permissions?.canRead !== false && c.component?.name)
+    .map((c) => ({ id: c.id as string, name: c.component.name as string }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

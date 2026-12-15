@@ -230,7 +230,7 @@ componente che esiste già su NiFi.
 
 - colonne larghe 640 px; la catena principale scende in verticale, 110 px tra un componente e l'altro;
 - a sinistra della catena le tappe "uno per processor" dei gestori, sulla riga del loro processor;
-- a destra i rami, ognuno nelle sue colonne, poi le lane;
+- a destra i rami: ognuno nella prima colonna libera, sulla riga del suo processor se c'è posto (freccia dritta), altrimenti una riga sotto; un ramo che occupa ancora una colonna spinge il successivo più a destra. Poi le lane;
 - più a sinistra di tutto le tappe condivise o a gruppi, una colonna per tappa, all'altezza media di chi le usa;
 - alla fine `routeConnections` aggiunge le pieghe alle connessioni che passerebbero sopra a un componente
   (`route.ts`: prova percorsi con una, due o tre pieghe lungo i corridoi tra colonne e righe; se non ne trova uno
@@ -247,6 +247,12 @@ componente che esiste già su NiFi.
 3. per ogni componente legato che non è più nel piano → eliminazione (solo se non ha collegamenti non gestiti);
 4. connessioni: confronto di relationship, pieghe (solo con "riallinea"), impostazioni della coda; una connessione
    già presente tra gli stessi due componenti viene adottata;
+   I process group portano anche le impostazioni del gruppo (`GroupNode.settings`, lette da `groupSettingsOf` in
+   `snapshot.ts`): si scrivono solo le chiavi in `settingsTouched` (modificate in Life) che differiscono da NiFi,
+   e alla creazione tutte quelle impostate; il parameter context va come `{id}` (`{id: null}` per toglierlo).
+   Il gruppo del flusso (`draft.home`, focus `HOME` in Life) non è un nodo del piano: `prepareSync` lo rilegge
+   (`GET /process-groups/{id}`) e lo aggiorna prima dei parametri; se è un gruppo nuovo, le impostazioni vanno nella
+   sua creazione;
 5. servizi, parametri e variabili: creazione, modifica (disattiva → modifica → riattiva), eliminazione. I servizi
    ereditati si modificano nel gruppo dove stanno (l'operazione lo dice: `… del gruppo "X"`) e non vengono mai creati
    né eliminati da qui. Le variabili usano la richiesta asincrona `variable-registry/update-requests`; sulla 2.x, che
@@ -279,7 +285,8 @@ Al termine `markDelivered` azzera i segni di "modificato" della bozza e i `bindi
 
 - prima riconosce i **gestori** (`import-handlers.ts`): gruppi di componenti in fondo al flusso in cui si entra solo
   con relationship di servizio (o componenti finali raggiunti da più processor), ognuno con al massimo un'uscita
-  verso la tappa dopo. Componenti uguali a meno dei segnaposto diventano un gestore solo; il raggruppamento (uno per
+  verso la tappa dopo. L'ultima tappa può proseguire verso una porta di uscita del gruppo, la stessa per tutti: diventa
+  il "vai a" del gestore (`Sink.goto`). Componenti uguali a meno dei segnaposto diventano un gestore solo; il raggruppamento (uno per
   tutti, uno per processor, a gruppi) si ricava da come si dividono i processor. Il risultato viene ricontrollato
   ricalcolando nomi e componenti: se non torna, quei componenti restano nodi normali;
 - la catena principale segue, da ogni nodo, la connessione con la relationship "più principale" (success,
@@ -288,6 +295,10 @@ Al termine `markDelivered` azzera i segni di "modificato" della bozza e i `bindi
 - la stessa relationship verso più destinazioni diventa un ramo in copia;
 - i process group con più porte: le porte di ingresso in più diventano lane con porta, quelle di uscita in più
   `outs` con la loro destinazione fuori dal gruppo;
+- le porte del process group importato (il livello più alto, chiavi `root:…`) vanno in `draft.ports`: quella di
+  ingresso principale apre la catena, le altre di ingresso sono lane con porta, quelle di uscita sono tutte `outs`
+  (non c'è un fuori), raggiungibili con un "vai a" o da un gestore. Non si importano se si importano solo alcuni
+  componenti;
 - i servizi dei gruppi superiori usati dai processor entrano come servizi `inherited`, le variabili del gruppo in
   `variables`;
 - quello che non si sa rappresentare (connessioni doppie, componenti non selezionati) resta fuori dalla bozza e non
@@ -329,10 +340,23 @@ Nell'interfaccia italiana si chiama **Autostrade** (in inglese **Highway**); nel
      passano il `clusterNodeId` restituito dal listing (NiFi lo richiede) e i generatori hanno
      `executionNode: PRIMARY`, così ogni campione nasce una volta sola;
   6. ferma, svuota e cancella il gruppo temporaneo (con tentativi ripetuti), a meno che l'utente chieda di tenerlo.
+- TEMPO (`planRun(…, timing = true)`): un percorso come FLOW, con le fini come **traguardo** (`RunPlan.finish`), senza
+  minimo né massimo. Durante l'attesa il controllo è più fitto (200 ms) e annota quando il traguardo ha visto l'ultimo
+  aumento. Alla fine `listQueueTimed` elenca le code del traguardo con l'ora dell'elenco: `queuedDuration` dà l'ora
+  di arrivo, `lineageDuration` quella di partenza (i figli di uno split ereditano la nascita del padre). `timingOf`
+  ne ricava il tempo; oltre i 100 flowfile per coda (limite dell'elenco di NiFi) l'arrivo è quello del controllo
+  periodico. `keepSchedule` lascia lo scheduling originale alle copie. Con `original` (`highway-original.ts`,
+  `runOriginal`) non c'è copia: generatori temporanei collegati alla partenza vera, processor fermi del percorso
+  avviati e poi rifermati, arrivi dal contatore `flowFilesIn` dei processor del traguardo (finestra di 5 minuti,
+  letto ogni 200 ms con `arrivalsStep`), fine quando le code del percorso sono vuote e i thread fermi;
+- se `snippet-instance` risponde 403 per un parameter context non leggibile, i componenti di quel livello vengono
+  ricreati uno per uno (`POST /processors` con la configurazione letta, poi le connessioni). Se il gruppo di test è
+  senza context, ne riceve uno temporaneo (`TEMP_PREFIX … · parametri`) con i parametri citati (`paramsOf`) e i
+  valori di `HwTest.params`; `removeTestGroup` lo cancella insieme al gruppo;
 - `evaluate` confronta il risultato con l'output atteso (conteggi per uscita, attributi, contenuto).
 
 I test di Highway vengono salvati per origine (`stranifi:highway:<origin>`), uno per processor (`s:<id>`) e uno per
-process group (`f:<id>`). La vista SUITE li rilancia tutti, uno dopo l'altro, e mostra l'esito di ognuno; l'elenco dei
+process group (`f:<id>`, e `t:<id>` per TEMPO). La vista SUITE li rilancia tutti, uno dopo l'altro, e mostra l'esito di ognuno; l'elenco dei
 processor mette in cima gli ultimi provati (quanti, lo dicono le impostazioni).
 
 ## 4b. nifAI
@@ -438,6 +462,9 @@ la stessa cosa succede se la rotta cambia nella scheda già aperta (`hashchange`
   Le modifiche passano tutte da `update(fn)`, che lavora su una copia profonda e la sostituisce.
 - Le schede di Processor X ricevono `draft`, `plan` e `update`; `SyncBar` prepara ed esegue la sincronizzazione.
 - `HighwayDialog` è indipendente dalla bozza: legge il process group aperto.
+- Avanzamento, annullamento e risultati dei test di Autostrade stanno in `ui/highway/run-store.ts`, fuori dal
+  componente: chiudendo la finestra il test continua, `App` mostra un riquadro con l'avanzamento (Apri / Ferma) e
+  riaprendo si torna sulla stessa modalità. Mentre un test gira, `beforeunload` chiede conferma prima di lasciare la pagina.
 - Esc: un listener in fase di cattura su `window` chiude solo la finestra di StraNiFi e non lascia arrivare l'evento
   a NiFi (che altrimenti uscirebbe dal process group). Le sottofinestre (avvisi, impostazioni, Processor e code,
   anteprima, scelta del tipo) montano `<EscClose>`, che le mette in una pila (`pushSubWindow` in `ui/dialog.ts`):

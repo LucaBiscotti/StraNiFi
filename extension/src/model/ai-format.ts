@@ -219,6 +219,7 @@ function entities(draft: StructureDraft): [Uid, string][] {
     }
   });
   for (const l of draft.lanes) out.push([l.uid, PREFIX.lane]);
+  for (const x of draft.ports?.outs ?? []) out.push([x.uid, PREFIX.exit]);
   for (const s of draft.sinks) out.push([s.id, PREFIX.sink]);
   for (const s of draft.services) out.push([s.uid, PREFIX.service]);
   return out;
@@ -401,7 +402,12 @@ function encodeStage(st: SinkStage, ctx: ExportCtx): any {
 }
 
 function encodeHandlers(draft: StructureDraft, ctx: ExportCtx) {
-  return draft.sinks.map((s) => ({ id: ctx.id(s.id), name: s.name, stages: s.stages.map((st) => encodeStage(st, ctx)) }));
+  return draft.sinks.map((s) => ({
+    id: ctx.id(s.id),
+    name: s.name,
+    stages: s.stages.map((st) => encodeStage(st, ctx)),
+    ...(s.goto && ctx.id(s.goto) ? { goTo: ctx.id(s.goto) } : {}),
+  }));
 }
 
 function encodeServices(draft: StructureDraft, ctx: ExportCtx) {
@@ -434,6 +440,7 @@ function instructions(anon: boolean, scope: AiScope['kind']): string[] {
     'relationships: cosa fare con le relationship che non sono in "next" e non hanno un ramo: terminate, loop (riprova sullo stesso processor), next (come il flusso principale), open (scollegata), keep (non toccarla), handler:<id> (un gestore di handlers), goto:<id> (un altro nodo). Le altre seguono rules (pattern sul nome, * = qualsiasi).',
     'branches: le relationship elencate proseguono nella chain del ramo; copy: true riceve una copia e la relationship va anche altrove.',
     'kind "group": process group con chain, entries (ingressi in più; port = nome della porta di ingresso), exits (porte di uscita, raggiunte con goto) e goTo (dove prosegue dopo). kind "funnel": funnel.',
+    'ports: porte del process group del flusso (input: da dove parte chain; exits: porte di uscita, raggiunte con goto). Non si cambiano. Un gestore con goTo, dopo l\'ultima tappa, prosegue verso quella porta.',
     'id: lasciali come sono. Per un componente nuovo ometti l\'id (o usane uno mai usato); non riusare l\'id di un componente per crearne un altro. Un componente tolto dal documento viene tolto dal flusso.',
     '"<sensitive>" è un valore riservato che non vedi: lascialo così. "service:<id>" indica un controller service di services. #{nome} è un parametro, ${…} Expression Language di NiFi.',
   ];
@@ -444,6 +451,7 @@ function instructions(anon: boolean, scope: AiScope['kind']): string[] {
     'relationships: what to do with relationships that are not in "next" and have no branch: terminate, loop (retry on the same processor), next (same as the main flow), open (left unconnected), keep (leave it alone), handler:<id> (a handler from handlers), goto:<id> (another node). The others follow rules (pattern on the name, * = anything).',
     'branches: the listed relationships continue into the branch chain; copy: true receives a copy and the relationship also goes elsewhere.',
     'kind "group": process group with chain, entries (extra inputs; port = input port name), exits (output ports, reached with goto) and goTo (where it continues after). kind "funnel": funnel.',
+    'ports: ports of the flow process group (input: where chain starts; exits: output ports, reached with goto). Do not change them. A handler with goTo continues to that port after its last stage.',
     'id: keep them as they are. For a new component omit the id (or use one never used); never reuse a component id to create another one. A component removed from the document is removed from the flow.',
     '"<sensitive>" is a secret value you cannot see: leave it as it is. "service:<id>" points to a controller service in services. #{name} is a parameter, ${…} is NiFi Expression Language.',
   ];
@@ -491,7 +499,13 @@ export function exportAi(draft: StructureDraft, catalog: AiCatalog, opts: Export
 
   if (scope.kind === 'flow') {
     const flow: any = { name: draft.name, endOfChain: draft.endOfChain, chain: encodeChain(draft.chain, ctx) };
-    if (draft.lanes.length) flow.entries = draft.lanes.map((l) => ({ id: ctx.id(l.uid), chain: encodeChain(l.chain, ctx) }));
+    if (draft.ports) {
+      flow.ports = {};
+      if (draft.ports.in !== undefined) flow.ports.input = draft.ports.in;
+      if (draft.ports.outs?.length) flow.ports.exits = draft.ports.outs.map((x) => ({ id: ctx.id(x.uid), name: x.name }));
+    }
+    if (draft.lanes.length)
+      flow.entries = draft.lanes.map((l) => ({ id: ctx.id(l.uid), ...(l.port !== undefined ? { port: l.port } : {}), chain: encodeChain(l.chain, ctx) }));
     flow.handlers = encodeHandlers(draft, ctx);
     flow.rules = draft.rules.map((r) => ({ relationship: r.pattern, action: encodeAction(r.action, ctx) }));
     if (draft.services.length) flow.services = encodeServices(draft, ctx);
@@ -873,6 +887,12 @@ class Decoder {
     if (kind === 'group') {
       const uid = this.uid(raw, 'group');
       const n: GroupNode = { uid, kind: 'group', name: String(raw.name ?? 'Group'), chain: this.chain(raw.chain, label), lanes: [] };
+      // Le impostazioni del gruppo non passano dall'AI: restano quelle della bozza.
+      const oldG = ctx.oldNodes.get(uid);
+      if (oldG?.kind === 'group') {
+        if (oldG.settings) n.settings = structuredClone(oldG.settings);
+        if (oldG.settingsTouched?.length) n.settingsTouched = [...oldG.settingsTouched];
+      }
       for (const [i, e] of (Array.isArray(raw.entries) ? raw.entries : []).entries()) {
         const lid = this.laneUid(e);
         const lane: Lane = { uid: lid, chain: this.chain(e?.chain, `${label}.entries[${i}]`) };
@@ -1027,7 +1047,14 @@ class Decoder {
         return out;
       });
       if (!stages.length) stages.push({ id: 's1', grouping: 'shared', handler: { kind: 'funnel' } });
-      return { id: uid, name: String(h?.name ?? `Gestore ${i + 1}`), stages };
+      const sink: Sink = { id: uid, name: String(h?.name ?? `Gestore ${i + 1}`), stages };
+      const to = h?.goTo ?? h?.goto;
+      if (typeof to === 'string') {
+        const g = ctx.uidOf.get(to);
+        if (g && ctx.oldExits.has(g)) sink.goto = g;
+        else ctx.warnings.push(fmt('{0}: "{1}" non è una porta di uscita, goTo ignorato.', label, to));
+      }
+      return sink;
     });
   }
 
@@ -1215,6 +1242,7 @@ export function importAi(input: string | unknown, current: StructureDraft, catal
     }
   });
   for (const l of current.lanes) oldLanes.set(l.uid, l);
+  for (const x of current.ports?.outs ?? []) oldExits.set(x.uid, x);
 
   const ctx: ImportCtx = {
     catalog,
@@ -1264,7 +1292,13 @@ export function importAi(input: string | unknown, current: StructureDraft, catal
     if (!servicesRaw) for (const s of current.services) for (const [id, uid] of uidOf) if (uid === s.uid) dec.services.set(id, uid);
 
     draft.chain = dec.chain(flow.chain, 'chain');
-    draft.lanes = (Array.isArray(flow.entries) ? flow.entries : []).map((e: any, i: number) => ({ uid: dec.laneUid(e), chain: dec.chain(e?.chain, `entries[${i}]`) }));
+    draft.lanes = (Array.isArray(flow.entries) ? flow.entries : []).map((e: any, i: number) => {
+      const lane: Lane = { uid: dec.laneUid(e), chain: dec.chain(e?.chain, `entries[${i}]`) };
+      // La porta di un ingresso resta quella del flusso: l'AI non crea né rinomina le porte del gruppo.
+      const old = current.lanes.find((l) => l.uid === lane.uid);
+      if (old?.port !== undefined) lane.port = old.port;
+      return lane;
+    });
     if (handlersRaw) draft.sinks = dec.sinks_(handlersRaw);
     if (Array.isArray(flow.rules)) {
       draft.rules = flow.rules

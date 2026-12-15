@@ -1,7 +1,7 @@
 // Highway: prova un processor da solo (SINGLE) o un tratto di flusso (FLOW) del process group aperto,
 // con flowfile di esempio in ingresso e l'output atteso preimpostato.
 
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { UiAdapter } from '../../adapters/adapter.ts';
 import {
   attrDiff,
@@ -10,6 +10,7 @@ import {
   exitsOf,
   graphOf,
   nodeRisk,
+  paramsOf,
   passed,
   pathOf,
   recentProcs,
@@ -25,6 +26,7 @@ import {
   type RunResult,
 } from '../../model/highway.ts';
 import { leftoverGroups, planRun, removeTestGroup, runHighway, TEMP_PREFIX, type Cancel } from '../../model/highway-run.ts';
+import { runOriginal } from '../../model/highway-original.ts';
 import type { NiFiApi } from '../../nifi/api.ts';
 import { loadCatalog, type Catalog } from '../../nifi/catalog.ts';
 import { instancesOf, loadDetails, refsOf } from '../../nifi/catalog-details.ts';
@@ -41,8 +43,10 @@ import { InputEditor } from './InputEditor.tsx';
 import { PropsEditor } from './PropsEditor.tsx';
 import { Results } from './Results.tsx';
 import { SuitePanel, type SuiteRow } from './Suite.tsx';
+import { bindTestUpdater, finishedUnseen, hwRun, setHwRun, updateSavedTest, useHwRun } from './run-store.ts';
 
-type Mode = 'flow' | 'single' | 'suite';
+/** TEMPO: un percorso (come FLOW) cronometrato dalla partenza al traguardo. */
+type Mode = 'flow' | 'single' | 'time' | 'suite';
 type Tab = 'path' | 'input' | 'props' | 'expect' | 'results';
 
 const NO_SEL: FlowSel = { ends: [], excluded: [] };
@@ -150,7 +154,7 @@ function NodeList({ graph, sel, path, expand, onChange, onExpand }: {
               title={ex ? 'Escluso: il test non ci passa' : 'Incluso (se raggiungibile dall\'inizio)'}
               onChange={() => onChange(applyTool(sel, 'exclude', n.id))}
             />
-            <span class="grow nm" title={n.type ? shortType(n.type) : n.kind}>
+            <span class="grow nm" title={`${n.name} · ${n.type ? shortType(n.type) : n.kind}`}>
               {n.path.length > 0 && <span class="muted">{n.path[n.path.length - 1]} / </span>}
               {label(n)}
               {n.kind === 'group' && <span class="muted"> (gruppo)</span>}
@@ -186,21 +190,71 @@ function NodeList({ graph, sel, path, expand, onChange, onExpand }: {
   );
 }
 
+/** Larghezza della lista a sinistra, ricordata finché la pagina resta aperta. */
+const SIDE_W = 290;
+let sideWidth = SIDE_W;
+
+/** Maniglia per allargare la lista a sinistra (nomi lunghi dei processor); doppio clic torna alla misura iniziale. */
+function SideSplit({ width, onWidth }: { width: number; onWidth: (w: number) => void }) {
+  const down = (e: PointerEvent) => {
+    e.preventDefault();
+    const x0 = e.clientX;
+    const w0 = width;
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => onWidth(Math.max(220, Math.min(window.innerWidth * 0.7, w0 + ev.clientX - x0)));
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  };
+  return <div class="hw-split" onPointerDown={down} onDblClick={() => onWidth(SIDE_W)} title="Trascina per allargare la lista (doppio clic: misura iniziale)" />;
+}
+
+/** Dove era la finestra l'ultima volta: per riaprirla sul test in corso. */
+let lastView: { mode: Mode; proc?: string } = { mode: 'single' };
+
 export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; adapter: UiAdapter; info: NiFiInfo; onClose: () => void }) {
-  const [mode, setMode] = useState<Mode>('single');
+  // Riaprendo durante (o dopo) un test si torna dov'eri: modalità, processor e risultati.
+  const back = !!(hwRun().running || hwRun().doneUnseen) && lastView;
+  const [mode, setModeState] = useState<Mode>(back ? back.mode : 'single');
+  const setMode = (m: Mode | ((m: Mode) => Mode)) =>
+    setModeState((cur) => {
+      const next = typeof m === 'function' ? m(cur) : m;
+      lastView = { ...lastView, mode: next };
+      return next;
+    });
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [tests, setTests] = useState<Record<string, HwTest>>({});
-  const [proc, setProc] = useState<string>();
+  const [proc, setProcState] = useState<string | undefined>(back ? back.proc : undefined);
+  const setProc = (p: string | undefined | ((c?: string) => string | undefined)) =>
+    setProcState((cur) => {
+      const next = typeof p === 'function' ? p(cur) : p;
+      lastView = { ...lastView, proc: next };
+      return next;
+    });
   const [canvasPick, setCanvasPick] = useState<string>();
-  const [tab, setTab] = useState<Tab>('input');
+  const [tab, setTab] = useState<Tab>(back ? 'results' : 'input');
   const [leftovers, setLeftovers] = useState<{ id: string; name: string }[]>([]);
-  const [running, setRunning] = useState<string | null>(null);
-  const cancel = useRef<Cancel>({ cancelled: false });
-  const [results, setResults] = useState<Record<string, RunResult>>({});
+  // Avanzamento e risultati stanno in run-store: chiudendo la finestra il test continua.
+  const { running, results, suite } = useHwRun(true);
+  const setRunning = (m: string | null) => setHwRun({ running: m });
+  const setResults = (fn: (r: Record<string, RunResult>) => Record<string, RunResult>) => setHwRun({ results: fn(hwRun().results) });
+  const setSuite = (rows: SuiteRow[]) => setHwRun({ suite: rows });
+  const cancel = { get current() { return hwRun().cancel; }, set current(c: Cancel) { setHwRun({ cancel: c }); } };
   const [ack, setAck] = useState(false);
+  const [sideW, setSideW] = useState(sideWidth);
+  const resizeSide = (w: number) => {
+    sideWidth = w;
+    setSideW(w);
+  };
+  /** Il parameter context del gruppo aperto non si può leggere: servono i valori dei parametri per il test. */
+  const [ctxDenied, setCtxDenied] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -208,6 +262,8 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     try {
       let [cat, groupId] = await Promise.all([loadCatalog(api), adapter.currentGroupId()]);
       const snap = await fetchSnapshot(api, groupId);
+      const pc = (await api.get(`/process-groups/${groupId}`).catch(() => undefined))?.component?.parameterContext;
+      setCtxDenied(!!pc?.id && pc.permissions?.canRead === false);
       if (cat.manifestError) {
         // catalogo di riserva: i dettagli dei tipi si leggono dai processor del gruppo
         const r = await loadDetails(api, cat, refsOf(snap), async () => groupId, instancesOf(snap));
@@ -224,9 +280,11 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
       setLeftovers(await leftoverGroups(api, groupId));
       const sel = await adapter.selection();
       const picked = sel.find((s) => s.kind === 'processor' && g.nodes.some((n) => n.id === s.id))?.id;
-      if (picked) setMode((m) => (m === 'suite' ? 'single' : m));
       setCanvasPick(picked);
-      setProc((cur) => picked ?? cur);
+      if (!back) {
+        if (picked) setMode((m) => (m === 'suite' ? 'single' : m));
+        setProc((cur) => picked ?? cur);
+      }
     } catch (e) {
       setLoadError((e as Error).message);
     } finally {
@@ -238,12 +296,15 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     load();
   }, []);
 
-  // Sottogruppi aperti: salvati con il test del tratto del gruppo, valgono anche per SINGLE.
+  // Sottogruppi aperti: salvati con il test del tratto del gruppo, valgono anche per SINGLE. TEMPO ha i suoi.
   const flowKey = snap ? `f:${snap.groupId}` : undefined;
-  const expand = (flowKey && tests[flowKey]?.expand) || [];
+  const timeKey = snap ? `t:${snap.groupId}` : undefined;
+  const pathMode = mode === 'flow' || mode === 'time';
+  const expandKey = mode === 'time' ? timeKey : flowKey;
+  const expand = (expandKey && tests[expandKey]?.expand) || [];
   const graph = useMemo(() => (snap && catalog ? graphOf(snap, catalog, expand) : null), [snap, catalog, expand.join()]);
-  const key = mode === 'single' ? (proc && graph?.nodes.some((n) => n.id === proc) ? `s:${proc}` : undefined) : mode === 'flow' ? flowKey : undefined;
-  const fresh = (): HwTest => ({ ...defaultTest(getSettings().defaultTimeoutSec), sel: mode === 'flow' ? { ...NO_SEL, start: canvasPick } : undefined });
+  const key = mode === 'single' ? (proc && graph?.nodes.some((n) => n.id === proc) ? `s:${proc}` : undefined) : mode === 'flow' ? flowKey : mode === 'time' ? timeKey : undefined;
+  const fresh = (): HwTest => ({ ...defaultTest(getSettings().defaultTimeoutSec), sel: pathMode ? { ...NO_SEL, start: canvasPick } : undefined });
   const test = key ? (tests[key] ?? fresh()) : undefined;
   const updateKey = (k: string, fn: (t: HwTest) => void, base: () => HwTest = fresh) =>
     setTests((prev) => {
@@ -254,10 +315,14 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
       return next;
     });
   const update = (fn: (t: HwTest) => void) => key && updateKey(key, fn);
+  useEffect(() => {
+    bindTestUpdater((k, fn) => updateKey(k, fn));
+    return () => bindTestUpdater(undefined);
+  }, []);
   const toggleExpand = (groupId: string) =>
-    flowKey &&
+    expandKey &&
     updateKey(
-      flowKey,
+      expandKey,
       (t) => {
         const cur = t.expand ?? [];
         // Chiudere un gruppo chiude anche quelli aperti dentro di lui.
@@ -273,13 +338,18 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     [graph, mode, proc, sel],
   );
   const exits = useMemo(() => (graph ? exitsOf(graph, included) : []), [graph, included]);
-  const plan = useMemo(() => (graph && test ? planRun(graph, test, mode === 'single' ? proc : undefined) : undefined), [graph, test, mode, proc]);
+  const plan = useMemo(
+    () => (graph && test ? planRun(graph, test, mode === 'single' ? proc : undefined, mode === 'time') : undefined),
+    [graph, test, mode, proc],
+  );
   const planError = !plan ? (mode === 'single' ? 'Scegli un processor da provare.' : '') : 'error' in plan ? plan.error : '';
   const nodes = graph?.nodes.filter((n) => included.has(n.id)) ?? [];
   const start = graph?.nodes.find((n) => n.id === (mode === 'single' ? proc : sel.start));
   const writers = nodes.filter((n) => nodeRisk(n) === 'write');
   const consumers = nodes.filter((n) => nodeRisk(n) === 'consume');
-  useEffect(() => setAck(false), [key, writers.map((n) => n.id).join()]);
+  const onOriginal = mode === 'time' && !!test?.original;
+  const needAck = writers.length > 0 || onOriginal;
+  useEffect(() => setAck(false), [key, writers.map((n) => n.id).join(), onOriginal]);
   const result = key ? results[key] : undefined;
 
   const suggestions = useMemo(() => {
@@ -295,18 +365,18 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     cancel.current = { cancelled: false };
     setRunning('Avvio…');
     setTab('results');
-    const res = await runHighway(api, catalog, plan, setRunning, cancel.current);
+    const res = plan.original ? await runOriginal(api, catalog, plan, setRunning, cancel.current) : await runHighway(api, catalog, plan, setRunning, cancel.current);
     setResults((r) => ({ ...r, [k]: res }));
-    updateKey(k, (t) => {
+    await updateSavedTest(k, (t) => {
       t.lastRun = Date.now();
       t.lastOk = passed(t, res);
     });
     setRunning(null);
+    finishedUnseen(!res.error && passed(test, res), res.error ? 'Test di Autostrade finito con un errore' : 'Test di Autostrade finito');
     await adapter.refreshCanvas();
     setLeftovers(await leftoverGroups(api, graph.groupId).catch(() => []));
   };
 
-  const [suite, setSuite] = useState<SuiteRow[]>([]);
   const runSuite = async (keys: string[]) => {
     if (!graph || !catalog) return;
     cancel.current = { cancelled: false };
@@ -329,7 +399,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
       const res = await runHighway(api, catalog, p, (m) => setRunning(`Suite ${i + 1}/${keys.length}: ${m}`), cancel.current);
       const ok = passed(t, res);
       setResults((r) => ({ ...r, [k]: res }));
-      updateKey(k, (x) => {
+      await updateSavedTest(k, (x) => {
         x.lastRun = Date.now();
         x.lastOk = ok;
       });
@@ -337,6 +407,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
       setSuite(rows.map((r) => ({ ...r })));
     }
     setRunning(null);
+    finishedUnseen(rows.every((r) => r.state === 'ok'), 'Suite di Autostrade finita');
     await adapter.refreshCanvas();
     setLeftovers(await leftoverGroups(api, graph.groupId).catch(() => []));
   };
@@ -357,15 +428,15 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
   };
 
   const tabs: { id: Tab; label: string }[] = [
-    ...(mode === 'flow' ? [{ id: 'path' as Tab, label: 'Percorso' }] : []),
+    ...(pathMode ? [{ id: 'path' as Tab, label: 'Percorso' }] : []),
     { id: 'input', label: 'Ingresso' },
     ...(mode === 'single' ? [{ id: 'props' as Tab, label: test?.props ? `Proprietà (${Object.keys(test.props).length})` : 'Proprietà' }] : []),
-    { id: 'expect', label: 'Output atteso' },
+    ...(mode === 'time' ? [] : [{ id: 'expect' as Tab, label: 'Output atteso' }]),
     { id: 'results', label: 'Risultati' },
   ];
   const switchMode = (m: Mode) => {
     setMode(m);
-    setTab(m === 'flow' ? 'path' : 'input');
+    setTab(m === 'flow' || m === 'time' ? 'path' : 'input');
   };
   const suiteEntries = graph ? suiteOf(graph, tests) : [];
 
@@ -373,9 +444,14 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     <>
       <Header title="Autostrade" svg={HIGHWAY_SVG} info={info} adapter={adapter} onClose={onClose}>
         <div class="steps">
-          {(['flow', 'single', 'suite'] as Mode[]).map((m) => (
-            <button key={m} class={'step' + (mode === m ? ' on' : '')} onClick={() => switchMode(m)}>
-              {m === 'flow' ? 'FLOW' : m === 'single' ? 'SINGLE' : 'SUITE'}
+          {(['flow', 'single', 'time', 'suite'] as Mode[]).map((m) => (
+            <button
+              key={m}
+              class={'step' + (mode === m ? ' on' : '')}
+              onClick={() => switchMode(m)}
+              title={m === 'time' ? 'Quanto ci mette un flusso dalla partenza al traguardo' : undefined}
+            >
+              {m === 'flow' ? 'FLOW' : m === 'single' ? 'SINGLE' : m === 'time' ? '⏱ TEMPO' : 'SUITE'}
             </button>
           ))}
         </div>
@@ -414,7 +490,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
           />
         ) : (
           <div class="hw">
-            <aside class="hw-side">
+            <aside class="hw-side" style={{ width: `${sideW}px` }}>
               <div class="row">
                 <b class="grow" title="Il process group aperto sul canvas">
                   {graph.name || 'NiFi Flow'}
@@ -428,12 +504,15 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
               ) : (
                 <>
                   <p class="muted">
-                    Spunta i componenti da attraversare, ▶ per l'inizio, ■ per le fini. {included.size ? `Nel tratto: ${included.size} · uscite: ${exits.length}.` : ''}
+                    {mode === 'time'
+                      ? "Spunta i componenti da attraversare, ▶ per la partenza, ■ per il traguardo: il tempo si ferma quando l'ultimo flowfile ne è uscito."
+                      : "Spunta i componenti da attraversare, ▶ per l'inizio, ■ per le fini."} {included.size ? `Nel tratto: ${included.size} · uscite: ${exits.length}.` : ''}
                   </p>
                   <NodeList graph={graph} sel={sel} path={included} expand={expand} onExpand={toggleExpand} onChange={(s) => update((t) => (t.sel = s))} />
                 </>
               )}
             </aside>
+            <SideSplit width={sideW} onWidth={resizeSide} />
             <main class="hw-main">
               <div class="tabs">
                 {tabs.map((t) => (
@@ -461,7 +540,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
                     onPick={(tool, id) => update((t) => (t.sel = applyTool(t.sel ?? NO_SEL, tool, id)))}
                   />
                 ) : tab === 'input' ? (
-                  <InputEditor test={test} update={update} start={start} incoming={start ? graph.edges.filter((e) => e.to === start.id) : []} api={api} flow={mode === 'flow'} />
+                  <InputEditor test={test} update={update} start={start} incoming={start ? graph.edges.filter((e) => e.to === start.id) : []} api={api} flow={pathMode} timing={mode === 'time'} params={ctxDenied ? paramsOf(nodes) : []} />
                 ) : tab === 'props' && start ? (
                   <PropsEditor node={start} test={test} update={update} catalog={catalog} api={api} adapter={adapter} onSaved={load} />
                 ) : tab === 'expect' ? (
@@ -472,7 +551,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
                     test={test}
                     start={start}
                     catalog={catalog}
-                    flow={mode === 'flow'}
+                    flow={pathMode}
                     onUseAsSample={(s) => {
                       update((t) => {
                         t.samples = [...t.samples.filter((x) => x.content || x.attributes.length), s];
@@ -492,8 +571,13 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
             {planError && mode !== 'suite' && <div>{planError}</div>}
             {consumers.length > 0 && <div>{consumers.map((n) => n.name).join(', ')}: legge o consuma dati veri (es. file, topic, tabelle).</div>}
             {writers.length > 0 && <div>{writers.map((n) => n.name).join(', ')}: scrive davvero su sistemi esterni anche durante il test.</div>}
+            {onOriginal && start && (
+              <div>
+                Sul flusso vero: gli esempi entrano nella coda di "{start.name}" e proseguono come dati veri, anche dopo il traguardo.
+              </div>
+            )}
           </div>
-          {writers.length > 0 && (
+          {needAck && (
             <label class="check" style={{ margin: 0 }}>
               <input type="checkbox" checked={ack} onChange={() => setAck(!ack)} /> Ho capito
             </label>
@@ -504,9 +588,29 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
                 max
                 <input type="number" min={5} max={600} style={{ width: '64px' }} value={test.timeoutSec} onInput={(e) => update((t) => (t.timeoutSec = Math.max(5, +val(e) || 30)))} />s
               </label>
-              <label class="check muted" style={{ margin: 0 }} title="Il gruppo temporaneo resta sul canvas per guardarlo in NiFi">
-                <input type="checkbox" checked={test.keep} onChange={() => update((t) => (t.keep = !t.keep))} /> lascia il gruppo di test
-              </label>
+              {mode === 'time' && (
+                <label
+                  class="check muted"
+                  style={{ margin: 0 }}
+                  title="Niente copia: i processor del percorso sono quelli veri (quelli fermi vengono avviati e poi fermati di nuovo), gli esempi entrano da un generatore temporaneo"
+                >
+                  <input type="checkbox" checked={!!test.original} onChange={() => update((t) => (t.original = !t.original))} /> sui processor originali
+                </label>
+              )}
+              {mode === 'time' && !test.original && (
+                <label
+                  class="check muted"
+                  style={{ margin: 0 }}
+                  title="Senza la spunta i processor della copia girano senza attese (0 s): si misura il tempo di lavoro, non quello passato ad aspettare il turno"
+                >
+                  <input type="checkbox" checked={!!test.keepSchedule} onChange={() => update((t) => (t.keepSchedule = !t.keepSchedule))} /> scheduling del flusso vero
+                </label>
+              )}
+              {!onOriginal && (
+                <label class="check muted" style={{ margin: 0 }} title="Il gruppo temporaneo resta sul canvas per guardarlo in NiFi">
+                  <input type="checkbox" checked={test.keep} onChange={() => update((t) => (t.keep = !t.keep))} /> lascia il gruppo di test
+                </label>
+              )}
             </>
           )}
           {running && <span class="muted hw-progress">{running}</span>}
@@ -515,8 +619,8 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
               Interrompi
             </button>
           ) : mode === 'suite' ? null : (
-            <button class="btn primary" disabled={!!planError || !plan || (writers.length > 0 && !ack)} onClick={run}>
-              ▶ Esegui test
+            <button class="btn primary" disabled={!!planError || !plan || (needAck && !ack)} onClick={run}>
+              {mode === 'time' ? '⏱ Avvia e cronometra' : '▶ Esegui test'}
             </button>
           )}
         </div>

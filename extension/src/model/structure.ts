@@ -61,7 +61,20 @@ export interface Sink {
   id: string;
   name: string;
   stages: SinkStage[];
+  /** Dopo l'ultima tappa prosegue verso questo punto (es. una porta di uscita del gruppo), dove esiste. */
+  goto?: Uid;
 }
+
+/** Porte del process group legato (il livello più alto della bozza), lette dall'import. */
+export interface RootPorts {
+  /** Porta di ingresso da cui parte la catena principale. */
+  in?: string;
+  /** Porte di uscita: si raggiungono con un "vai a" (anche dai gestori). */
+  outs?: GroupExit[];
+}
+
+/** Uid finto del livello più alto, per le chiavi delle sue porte (come per un process group). */
+export const ROOT = 'root';
 
 /** Regola globale: pattern sul nome della relationship (case-insensitive, * jolly) -> azione. */
 export interface RelRule {
@@ -143,6 +156,70 @@ export interface GroupNode {
   goto?: Uid;
   /** Porte di uscita in più (oltre a "out", che chiude la catena principale). */
   outs?: GroupExit[];
+  /** Impostazioni del process group (pannello "Configure" di NiFi), lette dall'import o scritte in Life. */
+  settings?: GroupSettings;
+  /** Impostazioni cambiate in StraNiFi: solo queste si scrivono su un gruppo che esiste già. */
+  settingsTouched?: GroupSettingKey[];
+}
+
+/**
+ * Impostazioni di un process group. Un campo assente non è stato letto (o non esiste in questa versione di NiFi)
+ * e non si scrive.
+ */
+export interface GroupSettings {
+  comments?: string;
+  /** null = nessun parameter context. */
+  parameterContext?: { id: string; name: string } | null;
+  /** UNBOUNDED | SINGLE_FLOWFILE_PER_NODE | SINGLE_BATCH_PER_NODE (NiFi 1.12+). */
+  flowfileConcurrency?: string;
+  /** STREAM_WHEN_AVAILABLE | BATCH_OUTPUT (NiFi 1.12+). */
+  flowfileOutboundPolicy?: string;
+  /** Valori predefiniti delle code nuove del gruppo (NiFi 1.16+). */
+  defaultFlowFileExpiration?: string;
+  defaultBackPressureObjectThreshold?: number;
+  defaultBackPressureDataSizeThreshold?: string;
+  /** Suffisso del file di log dedicato al gruppo (NiFi 1.15+). */
+  logFileSuffix?: string;
+  /** NiFi 2.x: INHERITED | STANDARD | STATELESS, con i limiti del motore stateless. */
+  executionEngine?: string;
+  maxConcurrentTasks?: number;
+  statelessFlowTimeout?: string;
+}
+
+export type GroupSettingKey = keyof GroupSettings;
+export const GROUP_SETTING_KEYS: GroupSettingKey[] = [
+  'comments',
+  'parameterContext',
+  'flowfileConcurrency',
+  'flowfileOutboundPolicy',
+  'defaultFlowFileExpiration',
+  'defaultBackPressureObjectThreshold',
+  'defaultBackPressureDataSizeThreshold',
+  'logFileSuffix',
+  'executionEngine',
+  'maxConcurrentTasks',
+  'statelessFlowTimeout',
+];
+
+/** Nomi delle impostazioni di un process group, come nel pannello "Configure" di NiFi (per l'anteprima). */
+export const GROUP_SETTING_LABEL: Record<GroupSettingKey, string> = {
+  comments: 'commenti',
+  parameterContext: 'parameter context',
+  flowfileConcurrency: 'FlowFile concurrency',
+  flowfileOutboundPolicy: 'outbound policy',
+  defaultFlowFileExpiration: 'scadenza predefinita delle code',
+  defaultBackPressureObjectThreshold: 'soglia predefinita (flowfile)',
+  defaultBackPressureDataSizeThreshold: 'soglia predefinita (dimensione)',
+  logFileSuffix: 'suffisso del file di log',
+  executionEngine: 'motore di esecuzione',
+  maxConcurrentTasks: 'task concorrenti (stateless)',
+  statelessFlowTimeout: 'timeout (stateless)',
+};
+
+/** Testo da mostrare per il valore di un'impostazione (anteprima delle modifiche). */
+export function groupSettingText(k: GroupSettingKey, v: GroupSettings[GroupSettingKey]): string {
+  if (k === 'parameterContext') return v ? (v as { name: string }).name : 'nessuno';
+  return v === undefined || v === '' ? '—' : String(v);
 }
 
 export type FlowNode = ProcessorNode | FunnelNode | GroupNode;
@@ -236,6 +313,21 @@ export interface DraftTarget {
   only?: string[];
 }
 
+/**
+ * Il process group che contiene il flusso: quello legato, quello corrente se si crea senza contenitore, oppure il
+ * gruppo nuovo creato col nome del flusso. Non è un nodo della bozza: si configura solo da Life.
+ */
+export interface HomeGroup {
+  /** Nome attuale su NiFi (o quello scelto, se nameTouched). */
+  name?: string;
+  nameTouched?: boolean;
+  settings?: GroupSettings;
+  settingsTouched?: GroupSettingKey[];
+}
+
+/** Valore di focus di Life per il process group del flusso. */
+export const HOME = '@home';
+
 export interface StructureDraft {
   schema: 2;
   name: string;
@@ -243,6 +335,8 @@ export interface StructureDraft {
   wrapInGroup: boolean;
   chain: FlowNode[];
   lanes: Lane[];
+  /** Porte del process group legato (solo da un import): ingresso della catena, uscite raggiungibili con "vai a". */
+  ports?: RootPorts;
   sinks: Sink[];
   rules: RelRule[];
   endOfChain: EndOfChain;
@@ -250,6 +344,8 @@ export interface StructureDraft {
   relayout: boolean;
   /** Presente quando la bozza è legata a un flusso su NiFi. */
   target?: DraftTarget;
+  /** Il process group del flusso (quello in cui si sta): nome e impostazioni cambiati in Life. */
+  home?: HomeGroup;
   /** chiave del componente nel piano (uid del nodo, gestori, porte, "conn:a->b", "svc:uid", "params") -> id NiFi */
   bindings: Record<string, string>;
   services: ServiceNode[];
@@ -350,7 +446,12 @@ export function markDelivered(draft: StructureDraft) {
       n.touched = [];
       n.schedulingTouched = false;
     }
+    if (n.kind === 'group') delete n.settingsTouched;
   });
+  if (draft.home) {
+    delete draft.home.settingsTouched;
+    delete draft.home.nameTouched;
+  }
   for (const s of draft.services) s.touched = [];
   for (const p of draft.parameters.params) p.touched = false;
   draft.parameters.removed = [];
@@ -512,15 +613,18 @@ export interface LinkPoint {
   scope: string;
   kind: 'node' | 'in-port' | 'out-port';
   node?: FlowNode;
-  /** Gruppo a cui appartiene la porta. */
-  group?: GroupNode;
+  /** Gruppo a cui appartiene la porta (uid ROOT per le porte del livello più alto). */
+  group?: Pick<GroupNode, 'uid' | 'name'>;
 }
 
 export const lanePortKey = (g: Pick<GroupNode, 'uid'>, lane: Pick<Lane, 'uid'>) => `${g.uid}:in:${lane.uid}`;
 export const exitPortKey = (g: Pick<GroupNode, 'uid'>, x: Pick<GroupExit, 'uid'>) => `${g.uid}:out:${x.uid}`;
 
-export function linkPoints(draft: Pick<StructureDraft, 'chain' | 'lanes'>): LinkPoint[] {
+type LinkDraft = Pick<StructureDraft, 'chain' | 'lanes'> & Partial<Pick<StructureDraft, 'ports'>>;
+
+export function linkPoints(draft: LinkDraft): LinkPoint[] {
   const out: LinkPoint[] = [];
+  for (const x of draft.ports?.outs ?? []) out.push({ uid: x.uid, name: `porta ${x.name}`, scope: '', kind: 'out-port', group: { uid: ROOT, name: '' } });
   const index = (chains: FlowNode[][], scope: string) => {
     for (const chain of chains)
       for (const n of chain) {
@@ -537,7 +641,7 @@ export function linkPoints(draft: Pick<StructureDraft, 'chain' | 'lanes'>): Link
 }
 
 /** Nome da mostrare per il bersaglio di un "vai a" (nodo o porta). */
-export function linkName(draft: Pick<StructureDraft, 'chain' | 'lanes'>, uid: Uid): string | undefined {
+export function linkName(draft: LinkDraft, uid: Uid): string | undefined {
   return linkPoints(draft).find((p) => p.uid === uid)?.name;
 }
 
@@ -601,6 +705,7 @@ export function dropDanglingLinks(draft: StructureDraft) {
     } else if (n.goto && !alive.has(n.goto)) delete n.goto;
     if (n.kind === 'group') for (const x of n.outs ?? []) if (x.goto && !alive.has(x.goto)) delete x.goto;
   });
+  for (const s of draft.sinks) if (s.goto && !alive.has(s.goto)) delete s.goto;
 }
 
 export function removeNode(draft: StructureDraft, uid: Uid) {

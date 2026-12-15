@@ -120,7 +120,7 @@ function SampleCard({ sample, index, onChange, onRemove }: { sample: Sample; ind
   );
 }
 
-export function InputEditor({ test, update, start, incoming, api, flow }: {
+export function InputEditor({ test, update, start, incoming, api, flow, timing, params = [] }: {
   test: HwTest;
   update: UpdateTest;
   start?: HwNode;
@@ -128,6 +128,10 @@ export function InputEditor({ test, update, start, incoming, api, flow }: {
   incoming: HwEdge[];
   api: NiFiApi;
   flow: boolean;
+  /** TEMPO: si aspetta che arrivino tutti, niente minimo né massimo. */
+  timing?: boolean;
+  /** Parametri #{…} del tratto da valorizzare per il test (solo se il parameter context vero non si legge). */
+  params?: { name: string; sensitive: boolean }[];
 }) {
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
@@ -219,7 +223,40 @@ export function InputEditor({ test, update, start, incoming, api, flow }: {
           </div>
         </>
       )}
-      {flow && (
+      {params.length > 0 && (
+        <>
+          <h3>Parametri per il test</h3>
+          <p class="muted">
+            Non puoi vedere il parameter context del gruppo, e NiFi non lascia copiare i processor che lo usano: il test li
+            ricrea in un gruppo con un parameter context temporaneo, con questi valori (cancellato alla fine). I valori
+            sensibili non vengono salvati.
+          </p>
+          <div class="param-grid">
+            {params.map((p) => (
+              <label key={p.name} class="row">
+                <code class="grow">
+                  {'#{'}
+                  {p.name}
+                  {'}'}
+                </code>
+                {p.sensitive && <span class="muted" title="Sensibile">🔒</span>}
+                <input
+                  type={p.sensitive ? 'password' : 'text'}
+                  value={test.params?.find((x) => x.name === p.name)?.value ?? ''}
+                  placeholder="valore per il test"
+                  onInput={(e) =>
+                    update((t) => {
+                      const v = (e.target as HTMLInputElement).value;
+                      t.params = [...(t.params ?? []).filter((x) => x.name !== p.name), { name: p.name, value: v, ...(p.sensitive ? { sensitive: true } : {}) }];
+                    })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+      {flow && !timing && (
         <>
           <h3>Quanti flowfile far passare</h3>
           <div class="row">

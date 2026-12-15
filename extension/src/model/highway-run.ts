@@ -5,15 +5,18 @@
 
 import type { NiFiApi } from '../nifi/api.ts';
 import type { Catalog } from '../nifi/catalog.ts';
-import { dropQueue, flowFileAttributes, flowFileContent, listQueue } from '../nifi/queues.ts';
+import { dropQueue, flowFileAttributes, flowFileContent, listQueue, listQueueTimed } from '../nifi/queues.ts';
 import type { Position } from '../nifi/types.ts';
 import {
   decoderProps,
+  durationText,
   exitsOf,
   generatorProps,
   testable,
   internalEdges,
+  paramsOf,
   pathOf,
+  timingOf,
   type ExitDef,
   type ExitResult,
   type HwEdge,
@@ -22,6 +25,7 @@ import {
   type HwTest,
   type RunResult,
   type Sample,
+  type TestParam,
 } from './highway.ts';
 
 export const TEMP_PREFIX = 'StraNiFi Highway · ';
@@ -50,12 +54,24 @@ export interface RunPlan {
   origin: Position;
   /** Property cambiate solo per il test, sul processor di partenza. */
   props?: Record<string, string | null>;
+  /** TEMPO: nodi del traguardo. Il cronometro si ferma quando l'ultimo flowfile ne è uscito. */
+  finish?: string[];
+  /** TEMPO: niente scheduling a 0 s, i processor copiati girano come nel flusso vero. */
+  keepSchedule?: boolean;
+  /** TEMPO sui processor originali: niente copia, gli esempi entrano nel flusso vero (vedi highway-original.ts). */
+  original?: boolean;
+  /** Parametri #{…} usati dal tratto, con i valori scelti per il test (servono se il context vero non si legge). */
+  params: TestParam[];
 }
 
-/** Tratto da provare: un processor solo (SINGLE) o un percorso (FLOW). */
-export function planRun(g: HwGraph, test: HwTest, single?: string): RunPlan | { error: string } {
+/**
+ * Tratto da provare: un processor solo (SINGLE), un percorso (FLOW) o un percorso da cronometrare (TEMPO, `timing`):
+ * dalla partenza ▶ al traguardo ■, dove devono arrivare tutti i flowfile.
+ */
+export function planRun(g: HwGraph, test: HwTest, single?: string, timing = false): RunPlan | { error: string } {
   const sel = single ? { start: single, ends: [single], excluded: [] } : test.sel;
-  if (!sel?.start) return { error: 'Scegli da dove parte il test.' };
+  if (!sel?.start) return { error: timing ? 'Scegli la partenza (▶).' : 'Scegli da dove parte il test.' };
+  if (timing && !sel.ends.length) return { error: 'Scegli il traguardo (■): il punto dove devono arrivare tutti i flowfile.' };
   const included = pathOf(g, sel);
   const start = g.nodes.find((n) => n.id === sel.start);
   if (!start || !included.size) return { error: 'Il punto di partenza non è più nel gruppo.' };
@@ -78,6 +94,20 @@ export function planRun(g: HwGraph, test: HwTest, single?: string): RunPlan | { 
     if (!entries.length) return { error: `La porta "${start.name}" non porta a niente nel tratto.` };
   } else entries = [{ nodeId: start.id }];
   if (!nodes.length) return { error: 'Nel tratto non c\'è niente da provare.' };
+  const finish = timing ? sel.ends.filter((id) => included.has(id)) : undefined;
+  const original = timing && !!test.original;
+  if (original) {
+    if (!finish!.length) return { error: 'Il traguardo non si raggiunge dalla partenza: controlla il percorso (componenti esclusi, fini prima del traguardo).' };
+    if (start.kind !== 'processor') return { error: 'Sui processor originali la partenza deve essere un processor.' };
+    const bad = finish!.map((id) => byId.get(id)!).filter((n) => n.kind !== 'processor');
+    if (bad.length) return { error: `Sui processor originali il traguardo deve essere un processor: "${bad[0].name}" non lo è.` };
+    const off = nodes.filter((n) => n.kind === 'processor' && n.state === 'DISABLED');
+    if (off.length) return { error: `Nel percorso ci sono processor disabilitati: ${off.map((n) => n.name).join(', ')}. Abilitali o escludili.` };
+    if (start.source && !samples.length && start.state === 'RUNNING')
+      return { error: `"${start.name}" è già in esecuzione e produce dati veri: fermalo, il cronometro lo eseguirà una volta (Run Once).` };
+  }
+  if (finish && !original && !exits.some((x) => finish.includes(x.nodeId)))
+    return { error: 'Il traguardo non si raggiunge dalla partenza: controlla il percorso (componenti esclusi, fini prima del traguardo).' };
   // Il gruppo temporaneo va sotto tutto ciò che c'è nel gruppo, per non coprire niente sul canvas.
   const top = g.nodes.filter((n) => n.groupId === g.groupId);
   const maxY = Math.max(0, ...top.map((n) => n.position.y));
@@ -93,12 +123,14 @@ export function planRun(g: HwGraph, test: HwTest, single?: string): RunPlan | { 
     entries,
     samples,
     sourceRuns: Math.max(1, Math.floor(test.sourceRuns || 1)),
-    minOut: test.minOut,
-    maxOut: test.maxOut,
+    minOut: timing ? undefined : test.minOut,
+    maxOut: timing ? undefined : test.maxOut,
     timeoutMs: Math.max(5, test.timeoutSec || 30) * 1000,
     keep: test.keep,
     origin: { x: minX, y: maxY + 400 },
     props,
+    ...(finish ? { finish, keepSchedule: !!test.keepSchedule, ...(original ? { original: true } : {}) } : {}),
+    params: paramsOf(nodes).map((p) => ({ ...p, value: test.params?.find((x) => x.name === p.name)?.value ?? '' })),
   };
 }
 
@@ -134,13 +166,13 @@ async function groupStatus(api: NiFiApi, groupId: string): Promise<StatusInfo> {
   return info;
 }
 
-async function setRunStatus(api: NiFiApi, procId: string, state: 'RUNNING' | 'STOPPED' | 'RUN_ONCE') {
+export async function setRunStatus(api: NiFiApi, procId: string, state: 'RUNNING' | 'STOPPED' | 'RUN_ONCE') {
   const cur = await api.get(`/processors/${procId}`);
   await api.put(`/processors/${procId}/run-status`, { revision: { ...cur.revision, clientId: api.clientId }, state });
 }
 
 /** Aspetta che un Run Once sia finito (il processor torna fermo e senza thread attivi). */
-async function waitRunOnce(api: NiFiApi, procId: string, cancel: Cancel, timeoutMs = 20000) {
+export async function waitRunOnce(api: NiFiApi, procId: string, cancel: Cancel, timeoutMs = 20000) {
   const until = Date.now() + timeoutMs;
   await sleep(250);
   while (Date.now() < until && !cancel.cancelled) {
@@ -156,6 +188,9 @@ async function scheduleGroup(api: NiFiApi, groupId: string, state: 'RUNNING' | '
 
 /** Ferma, svuota e cancella un gruppo di test. */
 export async function removeTestGroup(api: NiFiApi, groupId: string): Promise<void> {
+  // Il parameter context temporaneo (creato se quello vero non si legge) se ne va col gruppo.
+  const pc = (await api.get(`/process-groups/${groupId}`).catch(() => undefined))?.component?.parameterContext;
+  const tempCtx = pc?.id && String(pc.component?.name ?? '').startsWith(TEMP_PREFIX) ? (pc.id as string) : undefined;
   await scheduleGroup(api, groupId, 'STOPPED').catch(() => {});
   for (let i = 0; i < 40; i++) {
     const st = await groupStatus(api, groupId);
@@ -169,6 +204,7 @@ export async function removeTestGroup(api: NiFiApi, groupId: string): Promise<vo
   for (let i = 0; i < 5; i++) {
     try {
       await api.deleteComponent(`/process-groups/${groupId}`);
+      if (tempCtx) await api.deleteComponent(`/parameter-contexts/${tempCtx}`).catch(() => {});
       return;
     } catch (e) {
       last = e;
@@ -216,14 +252,14 @@ function mapCopies(nodes: HwNode[], flow: any): Map<string, string> {
   return map;
 }
 
-function decoderType(catalog: Catalog) {
+export function decoderType(catalog: Catalog) {
   const list = catalog.processors.filter((p) => p.shortName === 'EncodeContent' && p.type.startsWith('org.apache.nifi.'));
   const def = list[list.length - 1];
   if (!def) throw new Error('EncodeContent non è disponibile in questo NiFi: servirebbe per i campioni binari.');
   return def;
 }
 
-function generatorType(catalog: Catalog) {
+export function generatorType(catalog: Catalog) {
   const list = catalog.processors.filter((p) => p.shortName === 'GenerateFlowFile' && p.type.startsWith('org.apache.nifi.'));
   const def = list[list.length - 1];
   if (!def) throw new Error('GenerateFlowFile non è disponibile in questo NiFi.');
@@ -284,10 +320,70 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
     const copy = new Map<string, string>();
     const levels = [...new Set(plan.nodes.map((n) => n.groupId))];
     let copyY = 0;
+    let recreated = false;
+    const lostSensitive: string[] = [];
+    /**
+     * Ripiego quando NiFi rifiuta la copia (parameter context non leggibile): ogni processor e funnel viene ricreato
+     * dalla sua configurazione, poi le connessioni tra loro. Le property sensibili mascherate non si possono riportare.
+     */
+    const recreate = async (mine: HwNode[], originX: number) => {
+      const own = new Set(mine.map((n) => n.id));
+      const o = { x: Math.min(...mine.map((n) => n.position.x)), y: Math.min(...mine.map((n) => n.position.y)) };
+      const at = (n: HwNode) => ({ x: originX + n.position.x - o.x, y: n.position.y - o.y });
+      for (const n of mine) {
+        if (n.kind === 'funnel') {
+          const f = await api.post(`/process-groups/${temp}/funnels`, { revision: api.revision(), component: { position: at(n) } });
+          copy.set(n.id, f.id);
+        } else if (n.kind === 'processor') {
+          const c = (await api.get(`/processors/${n.id}`)).component;
+          const cfg = c.config ?? {};
+          const properties: Record<string, string | null> = {};
+          for (const [k, v] of Object.entries((cfg.properties ?? {}) as Record<string, string | null>)) {
+            if (v === '********') lostSensitive.push(`${n.name} · ${k}`);
+            else properties[k] = v;
+          }
+          const keep = [
+            'schedulingStrategy',
+            'schedulingPeriod',
+            'concurrentlySchedulableTaskCount',
+            'autoTerminatedRelationships',
+            'penaltyDuration',
+            'yieldDuration',
+            'bulletinLevel',
+            'runDurationMillis',
+            'executionNode',
+            'annotationData',
+            'comments',
+          ];
+          const config: Record<string, unknown> = { properties };
+          for (const k of keep) if (cfg[k] !== undefined && cfg[k] !== null) config[k] = cfg[k];
+          const p = await api.post(`/process-groups/${temp}/processors`, {
+            revision: api.revision(),
+            component: { type: c.type, bundle: c.bundle, name: c.name, position: at(n), config },
+          });
+          copy.set(n.id, p.id);
+        }
+        copyY = Math.max(copyY, at(n).y);
+      }
+      for (const e of plan.edges.filter((x) => !x.virtual && own.has(x.from) && own.has(x.to))) {
+        const kindOf = (id: string) => (mine.find((n) => n.id === id)!.kind === 'funnel' ? 'FUNNEL' : 'PROCESSOR');
+        await api.post(`/process-groups/${temp}/connections`, {
+          revision: api.revision(),
+          component: {
+            source: ep(copy.get(e.from)!, kindOf(e.from)),
+            destination: ep(copy.get(e.to)!, kindOf(e.to)),
+            selectedRelationships: kindOf(e.from) === 'PROCESSOR' ? e.rels : [],
+            backPressureObjectThreshold: 100000,
+          },
+        });
+      }
+    };
     for (const [i, level] of levels.entries()) {
       const mine = plan.nodes.filter((n) => n.groupId === level);
       const ids = (k: HwNode['kind']) => mine.filter((n) => n.kind === k).map((n) => n.id);
       const own = new Set(mine.map((n) => n.id));
+      let inst: any;
+      try {
       const sn = await api.post('/snippets', {
         snippet: {
           parentGroupId: level,
@@ -300,13 +396,56 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
           ),
         },
       });
-      const inst = await api
-        .post(`/process-groups/${temp}/snippet-instance`, { snippetId: sn.snippet.id, originX: i * 2400, originY: 0 })
-        .catch((e) => {
-          throw isParamCtxDenied(e) ? new Error(`${PARAM_CTX_HELP}\n(${(e as Error).message})`) : e;
-        });
+      inst = await api.post(`/process-groups/${temp}/snippet-instance`, { snippetId: sn.snippet.id, originX: i * 2400, originY: 0 });
+      } catch (e) {
+        if (!isParamCtxDenied(e)) throw e;
+        const groups = mine.filter((n) => n.kind === 'group');
+        if (groups.length)
+          throw new Error(
+            `${groups.map((g) => `"${g.name}"`).join(', ')}: usa un parameter context che non puoi vedere, e NiFi non lascia copiare un process group così. ` +
+              `Apri il sottogruppo nel percorso (pulsante accanto al nome): i suoi componenti verranno ricreati uno per uno.\n(${(e as Error).message})`,
+          );
+        progress('NiFi non lascia copiarli: ricreo i componenti uno per uno…');
+        await recreate(mine, i * 2400);
+        recreated = true;
+        continue;
+      }
       for (const [k, v] of mapCopies(mine, inst.flow)) copy.set(k, v);
       copyY = Math.max(copyY, ...[...(inst.flow.processors ?? []), ...(inst.flow.processGroups ?? []), ...(inst.flow.funnels ?? [])].map((e: any) => e.component.position.y));
+    }
+    if (recreated)
+      notes.push(
+        'NiFi non lascia copiare processor che usano un parameter context che non puoi vedere: nel gruppo di test sono stati ricreati dalla loro configurazione.',
+      );
+    if (lostSensitive.length)
+      notes.push(`Property sensibili non copiabili (NiFi non le mostra), nel test sono vuote: ${lostSensitive.join(', ')}.`);
+    // Senza il context vero, uno temporaneo con gli stessi nomi e i valori scelti in Ingresso → Parametri per il test.
+    let missingParams: string[] = [];
+    let tempCtx = false;
+    if (ctxSkipped && plan.params.length) {
+      try {
+        const pc = await api.post('/parameter-contexts', {
+          revision: api.revision(),
+          component: {
+            name: `${TEMP_PREFIX}${plan.label} · parametri`,
+            parameters: plan.params.map((p) => ({ parameter: { name: p.name, sensitive: !!p.sensitive, value: p.value === '' ? null : p.value } })),
+          },
+        });
+        const g = await api.get(`/process-groups/${temp}`);
+        await api.put(`/process-groups/${temp}`, {
+          revision: { ...g.revision, clientId: api.clientId },
+          component: { id: temp, parameterContext: { id: pc.id } },
+        });
+        tempCtx = true;
+        missingParams = plan.params.filter((p) => p.value === '').map((p) => p.name);
+        const i = notes.findIndex((n) => n.startsWith('Il gruppo di test è senza parameter context'));
+        if (i >= 0) notes.splice(i, 1);
+        notes.push(
+          `Il gruppo di test usa un parameter context temporaneo con i valori di Ingresso → Parametri per il test${missingParams.length ? ` (senza valore: ${missingParams.join(', ')})` : ''}.`,
+        );
+      } catch (e) {
+        notes.push(`Non ho potuto creare un parameter context temporaneo per il test (${(e as Error).message}): i processor che usano parametri #{…} non saranno validi.`);
+      }
     }
     // Porte dentro le copie dei sottogruppi (chiusi), per nome.
     const portCache = new Map<string, any>();
@@ -358,7 +497,7 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
       const drop = terminated.get(n.id) ?? [];
       if (plan.props && n.id === plan.start.id) config.properties = plan.props;
       if (drop.length) config.autoTerminatedRelationships = (cur.component.config.autoTerminatedRelationships ?? []).filter((r: string) => !drop.includes(r));
-      if (!isSourceStart && (cur.component.config.schedulingStrategy !== 'TIMER_DRIVEN' || cur.component.config.schedulingPeriod !== '0 sec')) {
+      if (!isSourceStart && !plan.keepSchedule && (cur.component.config.schedulingStrategy !== 'TIMER_DRIVEN' || cur.component.config.schedulingPeriod !== '0 sec')) {
         config.schedulingStrategy = 'TIMER_DRIVEN';
         config.schedulingPeriod = '0 sec';
       }
@@ -464,7 +603,11 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
     if (invalid.length)
       throw new Error(
         `Alcuni componenti non sono validi, il test non può partire:\n${invalid.join('\n')}` +
-          (ctxSkipped && invalid.some((m) => /parameter/i.test(m)) ? `\n\n${PARAM_CTX_HELP}` : ''),
+          (tempCtx && missingParams.length
+            ? `\n\nMancano i valori di questi parametri: ${missingParams.join(', ')}. Inseriscili in Ingresso → Parametri per il test.`
+            : ctxSkipped && !tempCtx && invalid.some((m) => /parameter/i.test(m))
+              ? `\n\n${PARAM_CTX_HELP}`
+              : ''),
       );
 
     // 7. avvio: tutto tranne i generatori e un inizio "sorgente", che vanno con Run Once
@@ -492,6 +635,13 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
 
     // 8. attesa: finché il tratto si svuota, si blocca, arriva al massimo o scade il tempo
     const captureIds = new Set(captures.values());
+    // Cronometro: controlli più fitti, e l'ora in cui il traguardo ha visto arrivare gli ultimi.
+    const finishIds = new Set(plan.exits.filter((x) => plan.finish?.includes(x.nodeId)).map((x) => captures.get(x.key)!));
+    const pollMs = plan.finish ? 200 : 400;
+    let arrivedSoFar = 0;
+    let lastSeenAt: number | undefined;
+    let lastPoll = Date.now();
+    let maxGap = 0;
     let lastSig = '';
     let idleSince = Date.now();
     for (;;) {
@@ -503,12 +653,27 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
         result.stop = 'timeout';
         break;
       }
-      await sleep(400);
+      await sleep(pollMs);
       const st = await groupStatus(api, temp);
+      const now = Date.now();
+      maxGap = Math.max(maxGap, now - lastPoll);
+      lastPoll = now;
       let out = 0;
       let inside = 0;
-      for (const [id, q] of st.queued) captureIds.has(id) ? (out += q.count) : (inside += q.count);
-      progress(`In corso: ${out} flowfile usciti, ${inside} ancora nel tratto…`);
+      let arrived = 0;
+      for (const [id, q] of st.queued) {
+        captureIds.has(id) ? (out += q.count) : (inside += q.count);
+        if (finishIds.has(id)) arrived += q.count;
+      }
+      if (arrived > arrivedSoFar) {
+        arrivedSoFar = arrived;
+        lastSeenAt = now;
+      }
+      progress(
+        plan.finish
+          ? `⏱ ${durationText(now - t1)} · ${arrived} arrivati al traguardo, ${inside} ancora nel percorso…`
+          : `In corso: ${out} flowfile usciti, ${inside} ancora nel tratto…`,
+      );
       if (plan.maxOut !== undefined && out >= plan.maxOut) {
         result.stop = 'max';
         break;
@@ -540,6 +705,24 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
     for (let i = 0; i < 40 && st.threads > 0; i++) {
       await sleep(250);
       st = await groupStatus(api, temp);
+    }
+    if (plan.finish) {
+      // Tempi letti da NiFi al traguardo: le durate sono relative all'elenco, fermare il gruppo non le falsa.
+      const finish: Parameters<typeof timingOf>[0]['finish'] = [];
+      const others: Parameters<typeof timingOf>[0]['others'] = [];
+      for (const x of plan.exits) {
+        const connId = captures.get(x.key)!;
+        const count = st.queued.get(connId)?.count ?? 0;
+        if (!plan.finish.includes(x.nodeId)) {
+          others.push({ label: x.label, count, terminated: x.terminated });
+          continue;
+        }
+        const l = count ? await listQueueTimed(api, connId) : undefined;
+        finish.push({ label: x.label, count, listed: (l?.items ?? []).map((f) => ({ at: l!.at, queuedMs: f.queuedMs, lineageMs: f.lineageMs })) });
+      }
+      let stuck = 0;
+      for (const [id, q] of st.queued) if (!captureIds.has(id)) stuck += q.count;
+      result.timing = timingOf({ startedAt: t1, lastSeenAt, pollMs: Math.max(pollMs, maxGap), finish, others, stuck, stop: result.stop });
     }
     for (const x of plan.exits) {
       const connId = captures.get(x.key)!;

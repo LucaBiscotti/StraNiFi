@@ -9,6 +9,7 @@ import { shortType } from '../../nifi/types.ts';
 import {
   addCopyBranch,
   dropDanglingLinks,
+  HOME,
   DYNAMIC_REL_FROM_PROPERTY,
   DYNAMIC_REL_PLACEHOLDER,
   findNode,
@@ -510,6 +511,11 @@ export function SelectionPanel(
           </button>
         </>
       )}
+      {node.kind === 'group' && (
+        <button class="btn small" style={{ marginBottom: '8px' }} onClick={() => c.onOpenLife(node.uid)} title="Parameter context, FlowFile concurrency, code, commenti…">
+          Impostazioni del gruppo in Life →{(node.settingsTouched?.length ?? 0) > 0 ? ' · da applicare' : ''}
+        </button>
+      )}
       {node.kind === 'group' && <GroupPorts node={node} draft={draft} update={update} />}
       {node.kind === 'group' && (
         <button class="btn" onClick={() => update((d) => ungroup(d, node.uid))}>
@@ -601,7 +607,7 @@ function RuleBox({ rule, index, users, ...c }: Common & { rule: RelRule; index: 
   );
 }
 
-export function FlowPanel(c: Common & { onReload: () => void; onUnlink: () => void; busy: boolean }) {
+export function FlowPanel(c: Common & { onReload: () => void; onUnlink: () => void; onOpenLife: (uid: string) => void; busy: boolean }) {
   const { draft, update } = c;
   const users = ruleUsers(draft, c.catalog);
   const handlerUsers = sinkUsers(draft, c.catalog);
@@ -644,6 +650,14 @@ export function FlowPanel(c: Common & { onReload: () => void; onUnlink: () => vo
           </label>
         </>
       )}
+      <button
+        class="btn small"
+        style={{ margin: '8px 0' }}
+        onClick={() => c.onOpenLife(HOME)}
+        title="Nome, parameter context, FlowFile concurrency, code, commenti del process group che contiene il flusso"
+      >
+        Impostazioni del gruppo del flusso in Life →{(draft.home?.settingsTouched?.length ?? 0) > 0 || draft.home?.nameTouched ? ' · da applicare' : ''}
+      </button>
       <label class="field">
         <span>Dove finisce una catena (il "+" non riempito)</span>
         <select value={draft.endOfChain} onChange={(e) => update((d) => (d.endOfChain = val(e) as StructureDraft['endOfChain']))}>
@@ -680,6 +694,7 @@ export function FlowPanel(c: Common & { onReload: () => void; onUnlink: () => vo
               <b>{s.name}</b>{' '}
               <span class="muted">
                 · {s.stages.map((st) => `${st.handler.kind === 'funnel' ? 'Funnel' : (c.catalog.processor(st.handler.ref)?.shortName ?? shortType(st.handler.ref.type))} (${GROUPING_LABEL[st.grouping]})`).join(' → ')}
+                {s.goto ? ` → ${linkName(draft, s.goto) ?? '?'}` : ''}
                 {' · '}
                 {us.length} processor
               </span>
