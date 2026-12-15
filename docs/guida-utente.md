@@ -548,11 +548,21 @@ compressione o con SNAPPY, GZIP, LZ4; con ZSTD o BROTLI compare un messaggio e r
 compressione, deflate o snappy. Parquet e Avro mostrano al massimo 100.000 righe. Sopra i 50 MB StraNiFi chiede prima
 di caricare il contenuto.
 
+![JSON formattato nel visualizzatore](img/viewer-1-json.png)
+
+![Tabella di un file Parquet](img/viewer-3-parquet.png)
+
+![CSV come tabella](img/viewer-4-csv.png)
+
+![XML formattato](img/viewer-5-xml.png)
+
 **Cercare.** **Ctrl+F** (o **Cerca**) apre la ricerca: tutte le occorrenze evidenziate, il conteggio, **Invio** /
 **F3** alla successiva, **Maiusc+Invio** alla precedente, e i pulsanti **Aa** (maiuscole), **ab** (parola intera),
 **.\*** (espressione regolare). Cerca in tutto il contenuto, anche nelle righe non ancora visibili. Nella tabella
 evidenzia le righe che contengono il testo; **solo righe trovate** nasconde le altre. **Ctrl+G** porta a una riga.
 **Esc** chiude la ricerca.
+
+![Ricerca nel contenuto](img/viewer-2-search.png)
 
 **Copiare e aprire altrove.**
 
@@ -569,6 +579,8 @@ evidenzia le righe che contengono il testo; **solo righe trovate** nasconde le a
 **JSON** e **Testo** copiano tutti gli attributi. **⇤** lo allarga, **×** lo chiude. Sotto, i **Dettagli**: da quanto è
 in coda, l'età, la penalità, il content claim; per la provenance l'evento, il componente e, barrato, il valore
 dall'altra parte dell'evento.
+
+![Visualizzatore aperto dalla provenance, con attributi e dettagli](img/viewer-6-provenance.png)
 
 **Altri flowfile della coda.** Con **◀ ▶** in alto si passa al flowfile precedente o successivo della stessa coda (tra
 i primi 100 che NiFi elenca), senza tornare alla lista.
