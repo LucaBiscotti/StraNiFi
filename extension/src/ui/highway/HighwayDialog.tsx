@@ -552,7 +552,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
                   <PropsEditor node={start} test={test} update={update} catalog={catalog} api={api} adapter={adapter} onSaved={load} />
                 ) : tab === 'expect' ? (
                   <ExpectEditor test={test} update={update} exits={exits} suggestions={suggestions} />
-                ) : running && live && liveKey === key ? (
+                ) : running && live ? (
                   <LivePanel v={live} />
                 ) : (
                   <Results
