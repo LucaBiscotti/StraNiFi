@@ -11,13 +11,16 @@ import { closeTopSubWindow, hasSubWindow, setDialogCloser } from './dialog.ts';
 import { Header } from './Header.tsx';
 import { HighwayDialog } from './highway/HighwayDialog.tsx';
 import { hwRun, setHwRun, useHwRun } from './highway/run-store.ts';
+import { LiveLogDialog } from './livelog/LiveLogDialog.tsx';
+import { pauseLiveLog, resumeLiveLog, stopLiveLog, useLiveLog } from './livelog/log-store.ts';
+import { matchesScope } from '../model/live-log.ts';
 import { X_SVG } from './icons.tsx';
 import { BoringTab } from './boring/BoringTab.tsx';
 import { LifeTab } from './life/LifeTab.tsx';
 import { NifaiTab } from './nifai/NifaiTab.tsx';
 import { StructureTab } from './structure/StructureTab.tsx';
 
-export type DialogKind = 'x' | 'highway';
+export type DialogKind = 'x' | 'highway' | 'livelog';
 
 export interface AppProps {
   api: NiFiApi;
@@ -63,29 +66,62 @@ export function App(props: AppProps) {
   }, [open]);
 
   const hw = useHwRun();
+  const log = useLiveLog();
   if (!open) {
-    // Autostrade chiusa con un test in corso (o appena finito): il test va avanti, qui un promemoria.
-    if (!hw.running && !hw.doneUnseen) return null;
+    const showHw = !!(hw.running || hw.doneUnseen);
+    const showLog = log.active;
+    if (!showHw && !showLog) return null;
+    const logScoped = showLog
+      ? log.entries.filter((e) => matchesScope(e, log.scope, log.groupIds, log.selectedIds))
+      : [];
+    const logErrors = logScoped.filter((e) => e.kind === 'bulletin' && e.level === 'ERROR').length;
     return (
-      <div class={'hw-bg' + (hw.running ? '' : hw.doneUnseen?.ok ? ' ok' : ' ko')}>
-        <span class="grow">{hw.running ? (
-          <>
-            <b>Autostrade</b> · <span>{hw.running}</span>
-          </>
-        ) : (
-          hw.doneUnseen!.text
-        )}</span>
-        <button class="btn small" onClick={() => setOpen('highway')}>
-          {hw.running ? 'Apri' : 'Vedi i risultati'}
-        </button>
-        {hw.running ? (
-          <button class="btn small" onClick={() => (hwRun().cancel.cancelled = true)}>
-            Ferma
-          </button>
-        ) : (
-          <button class="btn small" title="Chiudi" onClick={() => setHwRun({ doneUnseen: undefined })}>
-            ✕
-          </button>
+      <div class="bg-stack">
+        {showHw && (
+          <div class={'hw-bg' + (hw.running ? '' : hw.doneUnseen?.ok ? ' ok' : ' ko')}>
+            <span class="grow">{hw.running ? (
+              <>
+                <b>Autostrade</b> · <span>{hw.running}</span>
+              </>
+            ) : (
+              hw.doneUnseen!.text
+            )}</span>
+            <button class="btn small" onClick={() => setOpen('highway')}>
+              {hw.running ? 'Apri' : 'Vedi i risultati'}
+            </button>
+            {hw.running ? (
+              <button class="btn small" onClick={() => (hwRun().cancel.cancelled = true)}>
+                Ferma
+              </button>
+            ) : (
+              <button class="btn small" title="Chiudi" onClick={() => setHwRun({ doneUnseen: undefined })}>
+                ✕
+              </button>
+            )}
+          </div>
+        )}
+        {showLog && (
+          <div class={'hw-bg ll-bg' + (logErrors > 0 ? ' ko' : '')}>
+            <span class="grow">
+              <b>Live Log</b> · <span data-no-tr>{logScoped.length}</span>{' '}
+              {log.paused ? 'in pausa' : 'eventi'}
+              {logErrors > 0 && (
+                <>
+                  {' · '}
+                  <span class="ll-bg-err" data-no-tr>{logErrors} ERR</span>
+                </>
+              )}
+            </span>
+            <button class="btn small" onClick={() => setOpen('livelog')}>
+              Apri
+            </button>
+            <button class="btn small" onClick={() => (log.paused ? resumeLiveLog() : pauseLiveLog())}>
+              {log.paused ? 'Riprendi' : 'Pausa'}
+            </button>
+            <button class="btn small" title="Ferma e chiudi" onClick={() => stopLiveLog()}>
+              ✕
+            </button>
+          </div>
         )}
       </div>
     );
@@ -99,7 +135,13 @@ export function App(props: AppProps) {
       onKeyDown={(e) => e.key === 'Escape' && close()}
     >
       <div class="dialog" role="dialog">
-        {open === 'x' ? <XDialog {...props} onClose={close} /> : <HighwayDialog {...props} onClose={close} />}
+        {open === 'x' ? (
+          <XDialog {...props} onClose={close} />
+        ) : open === 'highway' ? (
+          <HighwayDialog {...props} onClose={close} />
+        ) : (
+          <LiveLogDialog {...props} onMinimize={close} onClose={close} />
+        )}
       </div>
     </div>
   );

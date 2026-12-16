@@ -10,6 +10,11 @@ export const X_SVG = `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"
 export const HIGHWAY_SVG = `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
   <path d="M12 4L4 28M20 4l8 24"/><path d="M16 6v3M16 13v4M16 21v5" stroke-width="2.6"/></svg>`;
 
+export const LIVE_LOG_SVG = `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="4" y="5" width="24" height="22" rx="3"/>
+  <path d="M9 12l4 4-4 4M15 20h8"/>
+  <circle cx="24" cy="9" r="1.5" fill="currentColor" stroke="none"/></svg>`;
+
 export const Icon = ({ svg }: { svg: string }) => (
   <span style={{ display: 'inline-flex', width: '24px', height: '24px' }} dangerouslySetInnerHTML={{ __html: svg }} />
 );
