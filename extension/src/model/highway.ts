@@ -846,3 +846,124 @@ export function recentProcs(g: HwGraph, tests: Record<string, HwTest>, n: number
     .sort((a, b) => tests[`s:${b.id}`].lastRun! - tests[`s:${a.id}`].lastRun!)
     .slice(0, n);
 }
+
+// ---------------------------------------------------------------- TEMPO dal vivo
+
+/** Quello che serve dello stato di NiFi, a ogni controllo: processor (thread, flowfile lavorati) e code. */
+export interface LiveStatus {
+  procs: Map<string, { threads: number; in: number }>;
+  queued: Map<string, number>;
+  /** Connessione -> componente in cui entra. */
+  dest: Map<string, string>;
+}
+
+/** Da `/flow/process-groups/{id}/status?recursive=true` (il suo `aggregateSnapshot`). */
+export function parseStatus(aggregate: any): LiveStatus {
+  const out: LiveStatus = { procs: new Map(), queued: new Map(), dest: new Map() };
+  const walk = (g: any) => {
+    for (const c of g?.connectionStatusSnapshots ?? []) {
+      const x = c.connectionStatusSnapshot;
+      out.queued.set(x.id, x.flowFilesQueued ?? 0);
+      if (x.destinationId) out.dest.set(x.id, x.destinationId);
+    }
+    for (const p of g?.processorStatusSnapshots ?? []) {
+      const x = p.processorStatusSnapshot;
+      out.procs.set(x.id, { threads: x.activeThreadCount ?? 0, in: x.flowFilesIn ?? 0 });
+    }
+    for (const child of g?.processGroupStatusSnapshots ?? []) walk(child.processGroupStatusSnapshot);
+  };
+  walk(aggregate);
+  return out;
+}
+
+/**
+ * Quanti processor mancano al traguardo da ogni componente del percorso, contando anche lui (un flowfile in coda
+ * davanti al traguardo deve ancora passarci: 1). Funnel e porte non contano; un sottogruppo chiuso conta uno.
+ * Se ci sono più strade, la più corta.
+ */
+export function stepsToFinish(nodes: Pick<HwNode, 'id' | 'kind'>[], edges: Pick<HwEdge, 'from' | 'to'>[], finish: string[]): Map<string, number> {
+  const w = new Map(nodes.map((n) => [n.id, n.kind === 'processor' || n.kind === 'group' ? 1 : 0]));
+  const dist = new Map<string, number>();
+  for (const f of finish) if (w.has(f)) dist.set(f, w.get(f)!);
+  for (let round = 0; round < nodes.length + 1; round++) {
+    let changed = false;
+    for (const e of edges) {
+      if (!w.has(e.from) || !dist.has(e.to) || finish.includes(e.from)) continue;
+      const d = w.get(e.from)! + dist.get(e.to)!;
+      if (d < (dist.get(e.from) ?? Infinity)) {
+        dist.set(e.from, d);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return dist;
+}
+
+export interface LiveNode {
+  id: string;
+  name: string;
+  kind: HwNode['kind'];
+  /** Flowfile in coda davanti al componente. */
+  queued: number;
+  /** Thread al lavoro. */
+  active: number;
+  /** Processor che mancano al traguardo da qui (vedi stepsToFinish). */
+  left?: number;
+}
+
+/** Dove sta il flusso durante una misura di TEMPO. */
+export interface LiveView {
+  nodes: LiveNode[];
+  arrived: number;
+  /** Flowfile ancora nel percorso (in coda). */
+  inside: number;
+  /** Processor dalla partenza al traguardo. */
+  total: number;
+  /** I più indietro: processor che mancano ancora (undefined: nessuno nel percorso). */
+  behind?: number;
+  /** I più avanti. */
+  ahead?: number;
+}
+
+/**
+ * La vista dal vivo: per ogni componente del percorso (in ordine) quanti flowfile ha in coda e se sta lavorando.
+ * `queuedTo` e `active` sono per id del componente del percorso (nel gruppo di test vanno riportati agli originali).
+ */
+export function liveView(
+  nodes: HwNode[],
+  edges: Pick<HwEdge, 'from' | 'to'>[],
+  start: string,
+  finish: string[],
+  queuedTo: Map<string, number>,
+  active: Map<string, number>,
+  arrived: number,
+): LiveView {
+  const steps = stepsToFinish(nodes, edges, finish);
+  const list: LiveNode[] = nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, queued: queuedTo.get(n.id) ?? 0, active: active.get(n.id) ?? 0, left: steps.get(n.id) }));
+  const busy = list.filter((n) => (n.queued > 0 || n.active > 0) && n.left !== undefined).map((n) => n.left!);
+  return {
+    nodes: list,
+    arrived,
+    inside: list.reduce((a, n) => a + n.queued, 0),
+    total: steps.get(start) ?? Math.max(0, ...steps.values()),
+    behind: busy.length ? Math.max(...busy) : undefined,
+    ahead: busy.length ? Math.min(...busy) : undefined,
+  };
+}
+
+/** Dallo stato di NiFi alle code e ai thread per componente del percorso. `toPlan`: id su NiFi -> id del percorso. */
+export function liveCounts(st: LiveStatus, toPlan: (id: string) => string | undefined): { queuedTo: Map<string, number>; active: Map<string, number> } {
+  const queuedTo = new Map<string, number>();
+  const active = new Map<string, number>();
+  for (const [conn, q] of st.queued) {
+    const d = st.dest.get(conn);
+    const id = d && toPlan(d);
+    if (id && q) queuedTo.set(id, (queuedTo.get(id) ?? 0) + q);
+  }
+  for (const [pid, p] of st.procs) {
+    const id = toPlan(pid);
+    if (id && p.threads) active.set(id, (active.get(id) ?? 0) + p.threads);
+  }
+  return { queuedTo, active };
+}

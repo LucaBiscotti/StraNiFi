@@ -542,7 +542,8 @@ Come SINGLE, con in più la scheda **Percorso**:
   e si possono includere, escludere o scegliere come inizio e fine uno per uno;
 - togliendo la spunta a un componente lo si **esclude**: il test non ci passa, e quello che ci andrebbe viene catturato
   come uscita;
-- il grafo mostra il tratto incluso e le uscite.
+- il grafo mostra il tratto incluso e le uscite. Si sposta trascinando e si ingrandisce con la rotellina (o con ＋ e
+  −); **Adatta**, o un doppio clic sullo sfondo, torna a tutto il gruppo.
 
 In **Ingresso**, **Quanti flowfile far passare**:
 
@@ -589,6 +590,12 @@ solo quando è uscito dal traguardo anche l'ultimo flowfile partito: se un file 
 l'arrivo del millesimo. Il percorso si sceglie come in FLOW (scheda **Percorso** o elenco a sinistra), gli esempi in
 **Ingresso** (oppure, se la partenza è una sorgente, le esecuzioni). Poi **⏱ Avvia e cronometra**.
 
+**Dal vivo.** Mentre la misura gira, la scheda **Risultati** mostra dove sta il flusso: quanti flowfile sono arrivati
+e quanti sono ancora nel percorso, e una barra con la strada già fatta dai più indietro. Sotto c'è l'elenco dei
+componenti del percorso: per ognuno i flowfile in coda davanti a lui, se sta lavorando, e quanti processor mancano da
+lì al traguardo (traguardo compreso; funnel e porte non contano). In alto: quanti processor mancano ai più indietro e
+ai più avanti. A misura finita compaiono i risultati.
+
 Nei risultati, in cima:
 
 - il tempo dalla partenza all'ultimo arrivo, il primo arrivo, quanti flowfile sono arrivati e quanti al secondo;
@@ -609,8 +616,9 @@ processor veri. Partenza e traguardo devono essere processor.
 - Gli esempi entrano nella coda vera della partenza da un `GenerateFlowFile` temporaneo, accanto alla partenza, tolto
   alla fine. Se la partenza è una sorgente (es. ListFile) viene eseguita con *Run Once*; se è già in esecuzione va
   fermata prima.
-- I processor fermi del percorso vengono avviati e, alla fine, fermati di nuovo. Quelli disabilitati vanno abilitati
-  o esclusi.
+- Tutti i componenti inclusi nel percorso che sono fermi vengono avviati e, alla fine, fermati di nuovo: i processor,
+  le porte dei sottogruppi aperti e quello che c'è dentro i sottogruppi chiusi. Quelli disabilitati vanno abilitati o
+  esclusi.
 - **I flowfile proseguono come dati veri**, anche dopo il traguardo: per questo serve **Ho capito**.
 - Il traguardo non si può catturare senza toccare il flusso: l'arrivo è il contatore dei flowfile lavorati dal
   processor del traguardo, controllato ogni 200 ms. Il tempo è preciso a circa ± 0,2 s, e chi esce dal percorso senza

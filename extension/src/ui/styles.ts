@@ -497,6 +497,22 @@ select.missing { border-color: #e2a39b; background: #fff7f6; }
 .graph-tools { margin-bottom: 10px; }
 .graph { width: 100%; height: calc(100% - 44px); min-height: 380px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
 .graph-wrap { height: 100%; }
+.graph { cursor: grab; touch-action: none; user-select: none; }
+.graph:active { cursor: grabbing; }
+.graph-tools { display: flex; align-items: center; gap: 10px; }
+.live { display: flex; flex-direction: column; gap: 10px; }
+.live-head { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; font-size: 13px; }
+.live-bar { height: 8px; background: #e3ecef; border-radius: 4px; overflow: hidden; }
+.live-bar > div { height: 100%; background: var(--teal); transition: width .2s; }
+.live-track { list-style: none; margin: 0; padding: 0; font-size: 12px; overflow: auto; }
+.live-track li { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-left: 2px solid #d5dade; margin-left: 6px; }
+.live-track li.here { background: #e6f2f2; border-left-color: var(--teal); font-weight: 600; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #d5dade; flex: none; margin-left: -11px; }
+.live-track li.here .live-dot { background: var(--teal); box-shadow: 0 0 0 3px rgba(0,72,73,.2); }
+.live-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-q { color: #8a5a00; }
+.live-a { color: var(--ok); }
+.live-left { min-width: 70px; text-align: right; }
 .graph polyline { stroke-width: 6; }
 .graph .e-in { stroke: var(--teal); }
 .graph .e-out { stroke: #e0a200; stroke-dasharray: 18 10; }

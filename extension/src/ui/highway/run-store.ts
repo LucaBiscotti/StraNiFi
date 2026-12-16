@@ -3,7 +3,7 @@
 // finché un test gira, il browser chiede conferma prima di uscire.
 
 import { useEffect, useState } from 'preact/hooks';
-import type { HwTest, RunResult } from '../../model/highway.ts';
+import type { HwTest, LiveView, RunResult } from '../../model/highway.ts';
 import type { Cancel } from '../../model/highway-run.ts';
 import { loadHighwayTests, saveHighwayTests } from '../../storage.ts';
 import type { SuiteRow } from './Suite.tsx';
@@ -14,6 +14,9 @@ export interface HwRunState {
   cancel: Cancel;
   results: Record<string, RunResult>;
   suite: SuiteRow[];
+  /** TEMPO: dove sta il flusso, aggiornato a ogni controllo (solo mentre gira). `liveKey`: il test a cui si riferisce. */
+  live?: LiveView;
+  liveKey?: string;
   /** Un test è finito mentre la finestra era chiusa: da segnalare finché non la si riapre. */
   doneUnseen?: { ok: boolean; text: string };
 }

@@ -505,3 +505,57 @@ test('TEMPO sui processor originali: arrivi dai contatori dei 5 minuti, senza pe
   assert.deepEqual(st.procs.get('PUT'), { threads: 1, in: 9 });
   assert.equal(st.procs.get('X')?.in, 2, 'anche dentro i sottogruppi');
 });
+
+test('TEMPO dal vivo: processor che mancano al traguardo e dove sono i flowfile', async () => {
+  const { liveView, stepsToFinish, liveCounts, parseStatus } = await import('../src/model/highway.ts');
+  const n = (id: string, kind: any = 'processor') => ({ id, name: id.toUpperCase(), kind }) as any;
+  // a → b → funnel → c (traguardo); b → d (fuori strada, non arriva al traguardo)
+  const nodes = [n('a'), n('b'), n('f', 'funnel'), n('c'), n('d')];
+  const edges = [
+    { from: 'a', to: 'b' },
+    { from: 'b', to: 'f' },
+    { from: 'f', to: 'c' },
+    { from: 'b', to: 'd' },
+  ];
+  const steps = stepsToFinish(nodes, edges, ['c']);
+  assert.deepEqual(Object.fromEntries(steps), { c: 1, f: 1, b: 2, a: 3 }, 'il funnel non conta, d non arriva');
+  const v = liveView(nodes, edges, 'a', ['c'], new Map([['b', 4], ['c', 1]]), new Map([['a', 1]]), 2);
+  assert.equal(v.total, 3);
+  assert.equal(v.inside, 5);
+  assert.equal(v.behind, 3, 'a sta lavorando: ne mancano 3');
+  assert.equal(v.ahead, 1, 'uno è in coda davanti al traguardo');
+  assert.equal(v.nodes.find((x) => x.id === 'd')!.left, undefined);
+  // dallo stato di NiFi: code per destinazione, thread per processor; le copie riportate agli originali
+  const st = parseStatus({
+    connectionStatusSnapshots: [{ connectionStatusSnapshot: { id: 'k1', destinationId: 'copia-b', flowFilesQueued: 3 } }],
+    processorStatusSnapshots: [{ processorStatusSnapshot: { id: 'copia-a', activeThreadCount: 2, flowFilesIn: 0 } }],
+  });
+  const back = new Map([['copia-a', 'a'], ['copia-b', 'b']]);
+  const c = liveCounts(st, (id) => back.get(id));
+  assert.deepEqual([...c.queuedTo], [['b', 3]]);
+  assert.deepEqual([...c.active], [['a', 2]]);
+});
+
+test('TEMPO sui processor originali: componenti fermi dentro un sottogruppo chiuso', async () => {
+  const { stoppedInside, insideIds } = await import('../src/model/highway-original.ts');
+  const agg = {
+    processorStatusSnapshots: [
+      { processorStatusSnapshot: { id: 'p1', name: 'Fermo', runStatus: 'Stopped' } },
+      { processorStatusSnapshot: { id: 'p2', name: 'Avviato', runStatus: 'Running' } },
+    ],
+    inputPortStatusSnapshots: [{ portStatusSnapshot: { id: 'in1', name: 'in', runStatus: 'Stopped' } }],
+    connectionStatusSnapshots: [{ connectionStatusSnapshot: { id: 'k1' } }],
+    processGroupStatusSnapshots: [
+      { processGroupStatusSnapshot: { processorStatusSnapshots: [{ processorStatusSnapshot: { id: 'p3', name: 'Giù', runStatus: 'Disabled' } }] } },
+    ],
+  };
+  assert.deepEqual(
+    stoppedInside(agg).map((x) => [x.kind, x.id]),
+    [
+      ['processor', 'p1'],
+      ['input-port', 'in1'],
+    ],
+    'solo i fermi (i disabilitati restano come sono)',
+  );
+  assert.deepEqual(insideIds(agg), { conns: ['k1'], procs: ['p1', 'p2', 'p3'] });
+});

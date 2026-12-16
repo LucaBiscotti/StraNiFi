@@ -6,30 +6,12 @@
 import type { NiFiApi } from '../nifi/api.ts';
 import type { Catalog } from '../nifi/catalog.ts';
 import { dropQueue } from '../nifi/queues.ts';
-import { decoderProps, durationText, generatorProps, timingOf, type RunResult } from './highway.ts';
+import { decoderProps, durationText, generatorProps, liveCounts, liveView, parseStatus, timingOf, type LiveView, type RunResult } from './highway.ts';
 import { decoderType, generatorType, setRunStatus, TEMP_PREFIX, waitRunOnce, type Cancel, type RunPlan } from './highway-run.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Quello che serve del gruppo aperto, a ogni controllo: processor (thread, flowfile lavorati) e code. */
-export interface LiveStatus {
-  procs: Map<string, { threads: number; in: number }>;
-  queued: Map<string, number>;
-}
-
-export function parseStatus(aggregate: any): LiveStatus {
-  const out: LiveStatus = { procs: new Map(), queued: new Map() };
-  const walk = (g: any) => {
-    for (const c of g?.connectionStatusSnapshots ?? []) out.queued.set(c.connectionStatusSnapshot.id, c.connectionStatusSnapshot.flowFilesQueued ?? 0);
-    for (const p of g?.processorStatusSnapshots ?? []) {
-      const x = p.processorStatusSnapshot;
-      out.procs.set(x.id, { threads: x.activeThreadCount ?? 0, in: x.flowFilesIn ?? 0 });
-    }
-    for (const child of g?.processGroupStatusSnapshots ?? []) walk(child.processGroupStatusSnapshot);
-  };
-  walk(aggregate);
-  return out;
-}
+export { parseStatus, type LiveStatus } from './highway.ts';
 
 /**
  * Arrivi al traguardo dall'inizio della misura. NiFi conta i flowfile lavorati negli ultimi 5 minuti: un aumento è
@@ -40,20 +22,77 @@ export function arrivalsStep(prev: number, before: number, now: number): { total
   return { total: prev, base: now };
 }
 
-export async function runOriginal(api: NiFiApi, catalog: Catalog, plan: RunPlan, progress: (m: string) => void, cancel: Cancel): Promise<RunResult> {
+type Kind = 'processor' | 'input-port' | 'output-port';
+const PATHS: Record<Kind, string> = { processor: 'processors', 'input-port': 'input-ports', 'output-port': 'output-ports' };
+
+/** Avvia o ferma un processor o una porta. */
+async function setState(api: NiFiApi, kind: Kind, id: string, state: 'RUNNING' | 'STOPPED') {
+  if (kind === 'processor') return setRunStatus(api, id, state);
+  const cur = await api.get(`/${PATHS[kind]}/${id}`);
+  await api.put(`/${PATHS[kind]}/${id}/run-status`, { revision: { ...cur.revision, clientId: api.clientId }, state });
+}
+
+/** Processor e porte fermi dentro un sottogruppo chiuso (a ogni livello): da avviare e poi rifermare. */
+export function stoppedInside(aggregate: any): { kind: Kind; id: string; name: string }[] {
+  const out: { kind: Kind; id: string; name: string }[] = [];
+  const walk = (g: any) => {
+    for (const p of g?.processorStatusSnapshots ?? []) {
+      const x = p.processorStatusSnapshot;
+      if (x.runStatus === 'Stopped') out.push({ kind: 'processor', id: x.id, name: x.name });
+    }
+    for (const p of g?.inputPortStatusSnapshots ?? []) {
+      const x = p.portStatusSnapshot;
+      if (x?.runStatus === 'Stopped') out.push({ kind: 'input-port', id: x.id, name: x.name });
+    }
+    for (const p of g?.outputPortStatusSnapshots ?? []) {
+      const x = p.portStatusSnapshot;
+      if (x?.runStatus === 'Stopped') out.push({ kind: 'output-port', id: x.id, name: x.name });
+    }
+    for (const c of g?.processGroupStatusSnapshots ?? []) walk(c.processGroupStatusSnapshot);
+  };
+  walk(aggregate);
+  return out;
+}
+
+/** Code e processor dentro un sottogruppo chiuso (a ogni livello): il percorso è vuoto solo se lo sono anche loro. */
+export function insideIds(aggregate: any): { conns: string[]; procs: string[] } {
+  const out = { conns: [] as string[], procs: [] as string[] };
+  const walk = (g: any) => {
+    for (const c of g?.connectionStatusSnapshots ?? []) out.conns.push(c.connectionStatusSnapshot.id);
+    for (const p of g?.processorStatusSnapshots ?? []) out.procs.push(p.processorStatusSnapshot.id);
+    for (const c of g?.processGroupStatusSnapshots ?? []) walk(c.processGroupStatusSnapshot);
+  };
+  walk(aggregate);
+  return out;
+}
+
+export async function runOriginal(
+  api: NiFiApi,
+  catalog: Catalog,
+  plan: RunPlan,
+  progress: (m: string) => void,
+  cancel: Cancel,
+  onLive?: (v: LiveView) => void,
+): Promise<RunResult> {
   const t0 = Date.now();
   const notes: string[] = ['Il test è girato sul flusso vero: i flowfile di esempio sono entrati nella coda della partenza e hanno proseguito come dati veri, anche dopo il traguardo.'];
   const result: RunResult = { exits: [], stuck: [], bulletins: [], notes, stop: 'done', durationMs: 0, samples: plan.samples };
   const finish = plan.finish ?? [];
   const start = plan.start;
   const procIds = plan.nodes.filter((n) => n.kind === 'processor').map((n) => n.id);
+  /** Processor di cui contare i thread: quelli del percorso e quelli dentro i sottogruppi chiusi. */
+  const threadIds = [...procIds];
+  /** Componente dentro un sottogruppo chiuso -> il sottogruppo (per la vista dal vivo). */
+  const ownerOf = new Map<string, string>();
   const pathConns = new Set(plan.edges.filter((e) => !e.virtual).map((e) => e.id));
   const temp: { procs: string[]; conns: string[] } = { procs: [], conns: [] };
-  const started: string[] = [];
+  const started: { kind: Kind; id: string; name: string }[] = [];
+  const nodeIds = new Set(plan.nodes.map((n) => n.id));
   const status = async () => parseStatus((await api.get(`/flow/process-groups/${plan.groupId}/status?recursive=true`)).processGroupStatus.aggregateSnapshot);
   try {
-    // 1. processor fermi del percorso: si avviano (la sorgente iniziale va con Run Once) e alla fine tornano fermi
-    progress('Controllo i processor del percorso…');
+    // 1. tutto quello che è incluso nel percorso e fermo si avvia (la sorgente iniziale va con Run Once): processor,
+    //    porte dei sottogruppi aperti e il contenuto dei sottogruppi chiusi. Alla fine torna fermo.
+    progress('Avvio i componenti del percorso…');
     const sourceStart = !plan.samples.length;
     for (const id of procIds) {
       const p = await api.get(`/processors/${id}`);
@@ -64,12 +103,29 @@ export async function runOriginal(api: NiFiApi, catalog: Catalog, plan: RunPlan,
       if (sourceStart && id === start.id) continue;
       if (state !== 'RUNNING') {
         await setRunStatus(api, id, 'RUNNING');
-        started.push(id);
+        started.push({ kind: 'processor', id, name: p.component.name });
       }
     }
-    if (started.length) notes.push(`Avviati per il test e poi fermati di nuovo: ${plan.nodes.filter((n) => started.includes(n.id)).map((n) => n.name).join(', ')}.`);
-    if (plan.nodes.some((n) => n.kind === 'group'))
-      notes.push('I sottogruppi chiusi del percorso non vengono avviati: se sono fermi, aprili nel percorso.');
+    for (const n of plan.nodes) {
+      if (n.kind === 'input-port' || n.kind === 'output-port') {
+        const cur = await api.get(`/${PATHS[n.kind]}/${n.id}`);
+        if (cur.component?.state === 'STOPPED') {
+          await setState(api, n.kind, n.id, 'RUNNING');
+          started.push({ kind: n.kind, id: n.id, name: n.name });
+        }
+      } else if (n.kind === 'group') {
+        const agg = (await api.get(`/flow/process-groups/${n.id}/status?recursive=true`)).processGroupStatus.aggregateSnapshot;
+        const ins = insideIds(agg);
+        for (const c of ins.conns) pathConns.add(c);
+        threadIds.push(...ins.procs);
+        for (const id of ins.procs) ownerOf.set(id, n.id);
+        for (const x of stoppedInside(agg)) {
+          await setState(api, x.kind, x.id, 'RUNNING').catch((e: Error) => notes.push(`"${x.name}" (in "${n.name}") non avviato: ${e.message}`));
+          started.push(x);
+        }
+      }
+    }
+    if (started.length) notes.push(`Avviati per il test e poi fermati di nuovo: ${started.map((x) => x.name).join(', ')}.`);
 
     // 2. generatori temporanei accanto alla partenza, nel suo process group
     const ep = (id: string, groupId: string) => ({ id, groupId, type: 'PROCESSOR' });
@@ -166,8 +222,12 @@ export async function runOriginal(api: NiFiApi, catalog: Catalog, plan: RunPlan,
       arrived = step.total;
       base = step.base;
       inside = [...pathConns].reduce((n, id) => n + (st.queued.get(id) ?? 0), 0);
-      const threads = procIds.reduce((n, id) => n + (st.procs.get(id)?.threads ?? 0), 0);
+      const threads = threadIds.reduce((n, id) => n + (st.procs.get(id)?.threads ?? 0), 0);
       progress(`⏱ ${durationText(now - t1)} · ${arrived} arrivati al traguardo, ${inside} ancora nel percorso…`);
+      if (onLive) {
+        const c = liveCounts(st, (id) => (nodeIds.has(id) ? id : ownerOf.get(id)));
+        onLive(liveView(plan.nodes, plan.edges, start.id, finish, c.queuedTo, c.active, arrived));
+      }
       const sig = `${arrived}|${inside}|${threads}`;
       if (sig !== lastSig) {
         lastSig = sig;
@@ -223,7 +283,7 @@ export async function runOriginal(api: NiFiApi, catalog: Catalog, plan: RunPlan,
       await api.deleteComponent(`/connections/${id}`).catch((e: Error) => notes.push(`Connessione di prova non cancellata: ${e.message}`));
     }
     for (const id of temp.procs) await api.deleteComponent(`/processors/${id}`).catch((e: Error) => notes.push(`Generatore di prova non cancellato: ${e.message}`));
-    for (const id of started) await setRunStatus(api, id, 'STOPPED').catch((e: Error) => notes.push(`Non sono riuscito a rifermare un processor: ${e.message}`));
+    for (const x of started) await setState(api, x.kind, x.id, 'STOPPED').catch((e: Error) => notes.push(`Non sono riuscito a rifermare "${x.name}": ${e.message}`));
     result.durationMs = Date.now() - t0;
   }
   return result;

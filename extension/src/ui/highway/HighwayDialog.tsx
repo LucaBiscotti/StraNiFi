@@ -23,6 +23,7 @@ import {
   type HwGraph,
   type HwNode,
   type HwTest,
+  type LiveView,
   type RunResult,
 } from '../../model/highway.ts';
 import { leftoverGroups, planRun, removeTestGroup, runHighway, TEMP_PREFIX, type Cancel } from '../../model/highway-run.ts';
@@ -42,6 +43,7 @@ import { applyTool, FlowGraph } from './FlowGraph.tsx';
 import { InputEditor } from './InputEditor.tsx';
 import { PropsEditor } from './PropsEditor.tsx';
 import { Results } from './Results.tsx';
+import { LivePanel } from './LivePanel.tsx';
 import { SuitePanel, type SuiteRow } from './Suite.tsx';
 import { bindTestUpdater, finishedUnseen, hwRun, setHwRun, updateSavedTest, useHwRun } from './run-store.ts';
 
@@ -242,7 +244,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
   const [tab, setTab] = useState<Tab>(back ? 'results' : 'input');
   const [leftovers, setLeftovers] = useState<{ id: string; name: string }[]>([]);
   // Avanzamento e risultati stanno in run-store: chiudendo la finestra il test continua.
-  const { running, results, suite } = useHwRun(true);
+  const { running, results, suite, live, liveKey } = useHwRun(true);
   const setRunning = (m: string | null) => setHwRun({ running: m });
   const setResults = (fn: (r: Record<string, RunResult>) => Record<string, RunResult>) => setHwRun({ results: fn(hwRun().results) });
   const setSuite = (rows: SuiteRow[]) => setHwRun({ suite: rows });
@@ -365,7 +367,12 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     cancel.current = { cancelled: false };
     setRunning('Avvio…');
     setTab('results');
-    const res = plan.original ? await runOriginal(api, catalog, plan, setRunning, cancel.current) : await runHighway(api, catalog, plan, setRunning, cancel.current);
+    setHwRun({ live: undefined, liveKey: k });
+    const onLive = plan.finish ? (v: LiveView) => setHwRun({ live: v, liveKey: k }) : undefined;
+    const res = plan.original
+      ? await runOriginal(api, catalog, plan, setRunning, cancel.current, onLive)
+      : await runHighway(api, catalog, plan, setRunning, cancel.current, onLive);
+    setHwRun({ live: undefined });
     setResults((r) => ({ ...r, [k]: res }));
     await updateSavedTest(k, (t) => {
       t.lastRun = Date.now();
@@ -545,6 +552,8 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
                   <PropsEditor node={start} test={test} update={update} catalog={catalog} api={api} adapter={adapter} onSaved={load} />
                 ) : tab === 'expect' ? (
                   <ExpectEditor test={test} update={update} exits={exits} suggestions={suggestions} />
+                ) : running && live && liveKey === key ? (
+                  <LivePanel v={live} />
                 ) : (
                   <Results
                     result={result}
@@ -574,6 +583,7 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
             {onOriginal && start && (
               <div>
                 Sul flusso vero: gli esempi entrano nella coda di "{start.name}" e proseguono come dati veri, anche dopo il traguardo.
+                Tutti i componenti inclusi nel percorso che sono fermi vengono avviati, e alla fine fermati di nuovo.
               </div>
             )}
           </div>

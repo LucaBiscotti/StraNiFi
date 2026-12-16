@@ -349,9 +349,13 @@ Nell'interfaccia italiana si chiama **Autostrade** (in inglese **Highway**); nel
   di arrivo, `lineageDuration` quella di partenza (i figli di uno split ereditano la nascita del padre). `timingOf`
   ne ricava il tempo; oltre i 100 flowfile per coda (limite dell'elenco di NiFi) l'arrivo è quello del controllo
   periodico. `keepSchedule` lascia lo scheduling originale alle copie. Con `original` (`highway-original.ts`,
-  `runOriginal`) non c'è copia: generatori temporanei collegati alla partenza vera, processor fermi del percorso
-  avviati e poi rifermati, arrivi dal contatore `flowFilesIn` dei processor del traguardo (finestra di 5 minuti,
+  `runOriginal`) non c'è copia: generatori temporanei collegati alla partenza vera, componenti fermi del percorso
+  (processor, porte, contenuto dei sottogruppi chiusi: `stoppedInside`) avviati e poi rifermati, arrivi dal contatore `flowFilesIn` dei processor del traguardo (finestra di 5 minuti,
   letto ogni 200 ms con `arrivalsStep`), fine quando le code del percorso sono vuote e i thread fermi;
+- vista dal vivo di TEMPO: a ogni controllo i due runner passano a `onLive` una `LiveView` (`liveView` in
+  `highway.ts`): code per componente di destinazione e thread (`parseStatus` + `liveCounts`, nel gruppo di test
+  riportati agli id originali) e i processor che mancano al traguardo (`stepsToFinish`). Sta in `run-store.ts`
+  (`live`, `liveKey`) e la mostra `LivePanel` mentre il test gira;
 - se `snippet-instance` risponde 403 per un parameter context non leggibile, i componenti di quel livello vengono
   ricreati uno per uno (`POST /processors` con la configurazione letta, poi le connessioni). Se il gruppo di test è
   senza context, ne riceve uno temporaneo (`TEMP_PREFIX … · parametri`) con i parametri citati (`paramsOf`) e i

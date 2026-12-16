@@ -1,6 +1,6 @@
 // Grafo del process group per scegliere il tratto da provare: inizio, fine, nodi esclusi (barrati).
 
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { DIM } from '../../model/compile.ts';
 import { startable, type FlowSel, type HwGraph, type HwNode } from '../../model/highway.ts';
 import { shortType } from '../../nifi/types.ts';
@@ -31,7 +31,13 @@ export function FlowGraph({ graph, sel, path, exitNodes, onPick }: {
   onPick: (tool: Tool, id: string) => void;
 }) {
   const [tool, setTool] = useState<Tool>(sel.start ? 'exclude' : 'start');
+  // Vista (viewBox): si sposta trascinando e si ingrandisce con la rotellina; "Adatta" torna a tutto il gruppo.
+  const [view, setView] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ x: number; y: number; moved: boolean; id: number } | null>(null);
+  const justDragged = useRef(false);
   const nodes = graph.nodes;
+  useEffect(() => setView(null), [graph.groupId, nodes.length]);
   if (!nodes.length) return <div class="hint">Il process group aperto è vuoto.</div>;
   const P = (n: HwNode) => n.view ?? n.position;
   const dim = (n: HwNode) => DIM[n.kind === 'group' ? 'group' : n.kind];
@@ -47,6 +53,55 @@ export function FlowGraph({ graph, sel, path, exitNodes, onPick }: {
     y1 = Math.max(y1, P(n).y + d.h);
   }
   const pad = 60;
+  const fit = { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad };
+  const vb = view ?? fit;
+  /** Da coordinate dello schermo a coordinate del disegno. */
+  const toSvg = (cx: number, cy: number) => {
+    const svg = svgRef.current;
+    const m = svg?.getScreenCTM();
+    if (!svg || !m) return { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 };
+    const p = svg.createSVGPoint();
+    p.x = cx;
+    p.y = cy;
+    const r = p.matrixTransform(m.inverse());
+    return { x: r.x, y: r.y };
+  };
+  const zoomAt = (cx: number, cy: number, f: number) => {
+    const p = toSvg(cx, cy);
+    // Non oltre 8 volte più vicino né 4 volte più lontano della vista intera.
+    const w = Math.min(fit.w * 4, Math.max(fit.w / 8, vb.w * f));
+    const k = w / vb.w;
+    setView({ x: p.x - (p.x - vb.x) * k, y: p.y - (p.y - vb.y) * k, w, h: vb.h * k });
+  };
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 1.15 : 1 / 1.15);
+  };
+  const onDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    drag.current = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+  };
+  const onMove = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    if (!d.moved) {
+      d.moved = true;
+      svgRef.current?.setPointerCapture(d.id);
+    }
+    const a = toSvg(d.x, d.y);
+    const b = toSvg(e.clientX, e.clientY);
+    d.x = e.clientX;
+    d.y = e.clientY;
+    setView({ ...vb, x: vb.x - (b.x - a.x), y: vb.y - (b.y - a.y) });
+  };
+  const onUp = () => {
+    // Un trascinamento non è un clic: il nodo sotto il puntatore non va scelto.
+    justDragged.current = !!drag.current?.moved;
+    drag.current = null;
+  };
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const center = (n: HwNode) => ({ x: P(n).x + dim(n).w / 2, y: P(n).y + dim(n).h / 2 });
   const excluded = new Set(sel.excluded);
@@ -61,9 +116,32 @@ export function FlowGraph({ graph, sel, path, exitNodes, onPick }: {
             </button>
           ))}
         </div>
-        <span class="muted">{TOOLS.find((t) => t.v === tool)!.hint}</span>
+        <span class="muted grow">{TOOLS.find((t) => t.v === tool)!.hint}</span>
+        <div class="seg">
+          <button title="Ingrandisci" onClick={() => setView({ x: vb.x + vb.w * 0.1, y: vb.y + vb.h * 0.1, w: vb.w * 0.8, h: vb.h * 0.8 })}>
+            ＋
+          </button>
+          <button title="Rimpicciolisci" onClick={() => setView({ x: vb.x - vb.w * 0.125, y: vb.y - vb.h * 0.125, w: vb.w * 1.25, h: vb.h * 1.25 })}>
+            −
+          </button>
+          <button title="Tutto il gruppo" onClick={() => setView(null)}>
+            Adatta
+          </button>
+        </div>
       </div>
-      <svg class="graph" viewBox={`${x0 - pad} ${y0 - pad} ${x1 - x0 + 2 * pad} ${y1 - y0 + 2 * pad}`} preserveAspectRatio="xMidYMin meet">
+      <svg
+        ref={svgRef}
+        class={'graph' + (view ? ' moved' : '')}
+        viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
+        preserveAspectRatio="xMidYMin meet"
+        onWheel={onWheel}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onDblClick={(e) => e.target === e.currentTarget && setView(null)}
+      >
+        <title>Trascina per spostare, rotellina per ingrandire</title>
         <defs>
           <marker id="hw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill="#8a989f" />
@@ -100,7 +178,12 @@ export function FlowGraph({ graph, sel, path, exitNodes, onPick }: {
             exitNodes.has(n.id) ? 'exit' : '',
             startable(n) ? 'pick' : '',
           ].join(' ');
-          const pick = startable(n) ? () => onPick(tool, n.id) : undefined;
+          const pick = startable(n)
+            ? () => {
+                if (justDragged.current) return;
+                onPick(tool, n.id);
+              }
+            : undefined;
           if (n.kind === 'funnel')
             return (
               <g key={n.id} class={cls} onClick={pick}>

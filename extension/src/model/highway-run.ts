@@ -17,6 +17,11 @@ import {
   paramsOf,
   pathOf,
   timingOf,
+  liveCounts,
+  liveView,
+  parseStatus,
+  type LiveStatus,
+  type LiveView,
   type ExitDef,
   type ExitResult,
   type HwEdge,
@@ -145,11 +150,12 @@ interface StatusInfo {
   queued: Map<string, { count: number; label: string }>;
   activity: number;
   groupIds: Set<string>;
+  live: LiveStatus;
 }
 
 async function groupStatus(api: NiFiApi, groupId: string): Promise<StatusInfo> {
   const s = (await api.get(`/flow/process-groups/${groupId}/status?recursive=true`)).processGroupStatus.aggregateSnapshot;
-  const info: StatusInfo = { threads: s.activeThreadCount ?? 0, queued: new Map(), activity: 0, groupIds: new Set() };
+  const info: StatusInfo = { threads: s.activeThreadCount ?? 0, queued: new Map(), activity: 0, groupIds: new Set(), live: parseStatus(s) };
   const walk = (g: any) => {
     info.groupIds.add(g.id);
     for (const c of g.connectionStatusSnapshots ?? []) {
@@ -280,7 +286,14 @@ function ctxName(ctx: any): string {
   return name ? ` ("${name}")` : '';
 }
 
-export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, progress: Progress, cancel: Cancel): Promise<RunResult> {
+export async function runHighway(
+  api: NiFiApi,
+  catalog: Catalog,
+  plan: RunPlan,
+  progress: Progress,
+  cancel: Cancel,
+  onLive?: (v: LiveView) => void,
+): Promise<RunResult> {
   const t0 = Date.now();
   const notes: string[] = [];
   const result: RunResult = { exits: [], stuck: [], bulletins: [], notes, stop: 'done', durationMs: 0, samples: plan.samples };
@@ -668,6 +681,11 @@ export async function runHighway(api: NiFiApi, catalog: Catalog, plan: RunPlan, 
       if (arrived > arrivedSoFar) {
         arrivedSoFar = arrived;
         lastSeenAt = now;
+      }
+      if (plan.finish && onLive) {
+        const back = new Map([...copy].map(([orig, c]) => [c, orig]));
+        const c = liveCounts(st.live, (id) => back.get(id));
+        onLive(liveView(plan.nodes, plan.edges, plan.start.id, plan.finish, c.queuedTo, c.active, arrived));
       }
       progress(
         plan.finish
