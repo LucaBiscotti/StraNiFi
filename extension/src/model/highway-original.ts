@@ -393,7 +393,8 @@ export async function runOriginal(
     }
     for (const id of temp.procs) await api.deleteComponent(`/processors/${id}`).catch((e: Error) => notes.push(`Generatore di prova non cancellato: ${e.message}`));
     for (const x of started) await setState(api, x.kind, x.id, 'STOPPED').catch((e: Error) => notes.push(`Non sono riuscito a rifermare "${x.name}": ${e.message}`));
-    result.durationMs = Date.now() - t0;
+    result.endedAt = Date.now();
+    result.durationMs = result.endedAt - t0;
   }
   return result;
 }

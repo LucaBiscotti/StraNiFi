@@ -171,6 +171,7 @@ bug NIFI-14006.
 | `ai-prompts.ts` | nifAI fuori dalla scheda: richiesta e risposta per un processor (Life, "Fatti aiutare dall'AI") e pacchetto di debug di un test di Highway. |
 | `highway.ts` | Modello dei test: grafo, percorso, uscite, campioni, attese e confronto. |
 | `highway-run.ts` | Esecuzione di un test su NiFi. |
+| `highway-report.ts` | Resoconto di un test in Markdown (esito, controlli, cronometro, processor eseguiti, uscite, messaggi; mai i contenuti dei flowfile) e nome del file. I salvati stanno in `chrome.storage.local` (`stranifi:highway-reports`, al massimo 30). |
 | `content-view.ts`, `parquet.ts`, `avro-file.ts`, `compress.ts` | Visualizzatore dei contenuti: formati, testo, ricerca, lettori Parquet e Avro, decompressione (vedi [§4c](#4c-visualizzatore-dei-contenuti)). |
 
 ## 3. Processor X: dalla bozza al canvas

@@ -779,7 +779,8 @@ export async function runHighway(
   } catch (e) {
     result.error = (e as Error).message;
   } finally {
-    result.durationMs = Date.now() - t0;
+    result.endedAt = Date.now();
+    result.durationMs = result.endedAt - t0;
     if (tempId) {
       if (plan.keep) {
         result.keptGroupId = tempId;

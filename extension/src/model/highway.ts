@@ -624,6 +624,8 @@ export interface RunResult {
   /** Perché il test si è fermato. */
   stop: 'done' | 'idle' | 'max' | 'timeout' | 'cancelled';
   durationMs: number;
+  /** Ora di fine del test (ms): per il resoconto. */
+  endedAt?: number;
   samples: Sample[];
   error?: string;
   keptGroupId?: string;

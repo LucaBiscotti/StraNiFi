@@ -570,6 +570,12 @@ invece interrompe il test: mentre un test gira il browser chiede conferma prima 
 Un processor che non ha mai lavorato è "non eseguito". I numeri vengono dai contatori di NiFi letti a ogni controllo.
 Sui processor originali includono anche l'altro traffico passato nello stesso momento.
 
+**Resoconto in Markdown.** Sotto il verdetto, la riga **Resoconto** mette tutto il risultato in un file `.md`: data,
+NiFi, tipo di test, esito e controlli, cronometro (TEMPO), la tabella dei processor eseguiti, le uscite con quanti
+flowfile, i messaggi dei processor, i flowfile rimasti dentro e le note. Contenuti e attributi dei flowfile non ci
+finiscono. **Scarica .md** lo scarica, **Copia Markdown** lo copia negli appunti (per un ticket o una chat), **Salva** lo
+tiene nel browser: **Resoconti salvati** li elenca (gli ultimi 30, di tutti i NiFi) per riscaricarli o eliminarli.
+
 
 Per ogni uscita: quanti flowfile, i loro attributi (con le differenze rispetto all'esempio: nuovi, cambiati, uguali)
 e il contenuto (JSON indentato; per i file binari o troppo grandi un avviso). In cima ci sono il verdetto dei controlli

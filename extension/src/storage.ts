@@ -77,6 +77,32 @@ export async function saveCompareSaves(list: CompareSave[]): Promise<void> {
   await chrome.storage.local.set({ [compareKey]: list.slice(0, MAX_COMPARE_SAVES) });
 }
 
+// Resoconti dei test di Autostrade salvati in Markdown: una chiave sola, i più recenti in cima.
+const reportsKey = 'stranifi:highway-reports';
+export const MAX_HW_REPORTS = 30;
+
+export interface HwReport {
+  id: string;
+  title: string;
+  /** Ora di fine del test (ms). */
+  at: number;
+  origin: string;
+  md: string;
+}
+
+export async function loadHwReports(): Promise<HwReport[]> {
+  try {
+    const res = await chrome.storage.local.get(reportsKey);
+    return Array.isArray(res[reportsKey]) ? (res[reportsKey] as HwReport[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveHwReports(list: HwReport[]): Promise<void> {
+  await chrome.storage.local.set({ [reportsKey]: list.slice(0, MAX_HW_REPORTS) });
+}
+
 // Test di Highway: uno per processor (SINGLE) e uno per process group (FLOW).
 const hwKey = () => `stranifi:highway:${location.origin}`;
 
