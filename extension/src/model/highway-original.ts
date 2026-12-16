@@ -42,12 +42,12 @@ export function stoppedInside(aggregate: any): { kind: Kind; id: string; name: s
       if (x.runStatus === 'Stopped') out.push({ kind: 'processor', id: x.id, name: x.name });
     }
     for (const p of g?.inputPortStatusSnapshots ?? []) {
-      const x = p.portStatusSnapshot;
-      if (x?.runStatus === 'Stopped') out.push({ kind: 'input-port', id: x.id, name: x.name });
+      const x = p.portStatusSnapshot ?? p;
+      if (x?.id && String(x.runStatus ?? '').toUpperCase() === 'STOPPED') out.push({ kind: 'input-port', id: x.id, name: x.name ?? '' });
     }
     for (const p of g?.outputPortStatusSnapshots ?? []) {
-      const x = p.portStatusSnapshot;
-      if (x?.runStatus === 'Stopped') out.push({ kind: 'output-port', id: x.id, name: x.name });
+      const x = p.portStatusSnapshot ?? p;
+      if (x?.id && String(x.runStatus ?? '').toUpperCase() === 'STOPPED') out.push({ kind: 'output-port', id: x.id, name: x.name ?? '' });
     }
     for (const c of g?.processGroupStatusSnapshots ?? []) walk(c.processGroupStatusSnapshot);
   };
@@ -72,11 +72,11 @@ export function portsOf(aggregate: any): Map<string, { kind: 'input-port' | 'out
   const out = new Map<string, { kind: 'input-port' | 'output-port'; name: string; runStatus: string }>();
   const walk = (g: any) => {
     for (const p of g?.inputPortStatusSnapshots ?? []) {
-      const x = p.portStatusSnapshot;
+      const x = p.portStatusSnapshot ?? p;
       if (x?.id) out.set(x.id, { kind: 'input-port', name: x.name ?? '', runStatus: x.runStatus ?? '' });
     }
     for (const p of g?.outputPortStatusSnapshots ?? []) {
-      const x = p.portStatusSnapshot;
+      const x = p.portStatusSnapshot ?? p;
       if (x?.id) out.set(x.id, { kind: 'output-port', name: x.name ?? '', runStatus: x.runStatus ?? '' });
     }
     for (const c of g?.processGroupStatusSnapshots ?? []) walk(c.processGroupStatusSnapshot);
@@ -157,7 +157,9 @@ export async function runOriginal(
     for (const n of plan.nodes) {
       if (n.kind === 'input-port' || n.kind === 'output-port') {
         const cur = await api.get(`/${PATHS[n.kind]}/${n.id}`);
-        if (cur.component?.state === 'STOPPED') {
+        const st = cur.component?.state;
+        if (st === 'DISABLED') throw new Error(`La porta "${n.name}" è disabilitata: abilitala o escludila dal percorso.`);
+        if (st !== 'RUNNING') {
           await setState(api, n.kind, n.id, 'RUNNING');
           started.push({ kind: n.kind, id: n.id, name: n.name });
         }
@@ -168,23 +170,59 @@ export async function runOriginal(
         threadIds.push(...ins.procs);
         for (const id of ins.procs) ownerOf.set(id, n.id);
         for (const x of stoppedInside(agg)) {
-          await setState(api, x.kind, x.id, 'RUNNING').catch((e: Error) => notes.push(`"${x.name}" (in "${n.name}") non avviato: ${e.message}`));
+          await setState(api, x.kind, x.id, 'RUNNING').catch((e: Error) => {
+            if (x.kind === 'input-port' || x.kind === 'output-port') throw e;
+            notes.push(`"${x.name}" (in "${n.name}") non avviato: ${e.message}`);
+          });
           started.push(x);
+        }
+        // Fallback diretto su /input-ports e /output-ports del sottogruppo (alcune versioni NiFi non popolano portStatusSnapshots nello status).
+        for (const [epPath, pKind] of [['input-ports', 'input-port'], ['output-ports', 'output-port']] as const) {
+          const list = (await api.get(`/process-groups/${n.id}/${epPath}`).catch(() => undefined))?.[epPath === 'input-ports' ? 'inputPorts' : 'outputPorts'] ?? [];
+          for (const item of list) {
+            const c = item.component;
+            if (!c?.id || started.some((s) => s.id === c.id)) continue;
+            if (c.state === 'DISABLED') throw new Error(`La porta "${c.name}" (in "${n.name}") è disabilitata: abilitala o escludi il sottogruppo.`);
+            if (c.state !== 'RUNNING') {
+              await setState(api, pKind, c.id, 'RUNNING');
+              started.push({ kind: pKind, id: c.id, name: `porta "${c.name}"` });
+            }
+          }
         }
       }
     }
     // Porte dei sottogruppi aperti: nel grafo non si vedono (i collegamenti le saltano), ma sul flusso vero ci sono.
     {
       const agg = (await api.get(`/flow/process-groups/${plan.groupId}/status?recursive=true`)).processGroupStatus.aggregateSnapshot;
-      const vp = virtualPath(plan.edges, parseStatus(agg).dest);
+      const stDest = parseStatus(agg).dest;
+      // Se /status non riporta destinationId per qualche connessione virtuale, la leggiamo direttamente da /connections/{id}.
+      for (const e of plan.edges) {
+        if (!e.virtual) continue;
+        for (const c of e.id.split('>')) {
+          if (stDest.has(c)) continue;
+          const conn = await api.get(`/connections/${c}`).catch(() => undefined);
+          const did = conn?.component?.destination?.id;
+          if (did) stDest.set(c, did);
+        }
+      }
+      const vp = virtualPath(plan.edges, stDest);
       for (const c of vp.conns) pathConns.add(c);
       portTo = vp.ports;
       const ports = portsOf(agg);
       for (const id of vp.ports.keys()) {
-        const p = ports.get(id);
+        let p = ports.get(id);
+        if (!p) {
+          const inP = await api.get(`/input-ports/${id}`).catch(() => undefined);
+          if (inP?.component) p = { kind: 'input-port', name: inP.component.name ?? '', runStatus: inP.component.state ?? '' };
+          else {
+            const outP = await api.get(`/output-ports/${id}`).catch(() => undefined);
+            if (outP?.component) p = { kind: 'output-port', name: outP.component.name ?? '', runStatus: outP.component.state ?? '' };
+          }
+        }
         if (!p) continue;
-        if (p.runStatus === 'Disabled') throw new Error(`La porta "${p.name}" è disabilitata: abilitala o escludi il sottogruppo dal percorso.`);
-        if (p.runStatus !== 'Running') {
+        const st = p.runStatus.toUpperCase();
+        if (st === 'DISABLED') throw new Error(`La porta "${p.name}" è disabilitata: abilitala o escludi il sottogruppo dal percorso.`);
+        if (st !== 'RUNNING') {
           await setState(api, p.kind, id, 'RUNNING');
           started.push({ kind: p.kind, id, name: `porta "${p.name}"` });
         }
