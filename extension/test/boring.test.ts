@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { inferAvro, parseSample } from '../src/model/avro.ts';
 import {
   autoLink,
+  copyServiceNode,
   paramUsages,
   parametrize,
   preferredImplementation,
@@ -191,4 +192,28 @@ test('code: impostazioni generali + eccezioni, solo le differenze', () => {
   const diff = queueDiff(queueFor(d, 'conn:x->y'), { ...DEFAULT_QUEUE });
   assert.deepEqual(diff.fields, { prioritizers: ['org.apache.nifi.prioritizer.OldestFlowFileFirstPrioritizer'], backPressureObjectThreshold: 5000 });
   assert.deepEqual(queueDiff({ sizeThreshold: '1 gb' }, { ...DEFAULT_QUEUE }).fields, {}, 'stessa dimensione scritta diversa');
+});
+
+test('copyServiceNode: servizio nuovo con le property del servizio su NiFi, senza le sensibili', () => {
+  const d = defaultDraft();
+  const sv: SnapService = {
+    id: 'svc-1',
+    name: 'Lettore',
+    type: api('json.JsonTreeReader'),
+    groupId: 'altro',
+    properties: { 'Date Format': 'yyyy-MM-dd', Password: '********', Vuota: null },
+    sensitive: ['Password'],
+    state: 'ENABLED',
+    validationStatus: 'VALID',
+    validationErrors: [],
+    apis: [api('serialization.RecordReaderFactory')],
+    referencing: [],
+  };
+  const a = copyServiceNode(d, sv, catalog);
+  d.services.push(a);
+  assert.equal(a.name, 'Lettore (copia)');
+  assert.deepEqual(a.properties, { 'Date Format': 'yyyy-MM-dd' }, 'niente sensibili né vuote');
+  assert.deepEqual(a.touched, ['Date Format']);
+  assert.equal(d.bindings[`svc:${a.uid}`], undefined, 'è un servizio nuovo, non legato a quello copiato');
+  assert.equal(copyServiceNode(d, sv, catalog).name, 'Lettore (copia 2)', 'nome unico');
 });

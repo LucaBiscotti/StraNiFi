@@ -1,5 +1,6 @@
 // Campi della scheda Life: una property guidata dal suo descrittore, tabelle per le property dinamiche.
 
+import { Fragment, type ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { propView } from '../../model/life.ts';
 import { serviceRefUid, setProp, touchProps, type ProcessorNode, type PropsHolder } from '../../model/structure.ts';
@@ -182,10 +183,13 @@ export function PropertyForm({
   def,
   edit,
   dynamicElsewhere,
+  renderService,
 }: {
   node: ProcessorNode;
   def: ProcDef | undefined;
   edit: EditNode;
+  /** Property di tipo controller service: chi la mostra (Life la rende modificabile). */
+  renderService?: (d: PropDesc) => ComponentChildren;
   /** Le property dinamiche hanno un editor dedicato (nome della scheda). */
   dynamicElsewhere?: string;
 }) {
@@ -226,7 +230,10 @@ export function PropertyForm({
       {view.services.length > 0 && (
         <>
           <h3>Controller service</h3>
-          {view.services.map((d) => (
+          {view.services.map((d) =>
+            renderService ? (
+              <Fragment key={d.name}>{renderService(d)}</Fragment>
+            ) : (
             <div class="prop" key={d.name}>
               <div class="prop-name" title={d.description}>
                 {d.displayName}
@@ -240,7 +247,8 @@ export function PropertyForm({
                     : `Serve un ${d.typeProvidedByValue!.type.split('.').pop()}: lo crea e collega Boring stuff.`}
               </div>
             </div>
-          ))}
+            ),
+          )}
         </>
       )}
       {def.supportsDynamicProperties && (

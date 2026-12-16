@@ -86,3 +86,16 @@ export function makeToolbarButton(id: string, svg: string, onClick: () => void):
   });
   return b;
 }
+
+/** "Importa dal canvas": una freccia che scende dal canvas (i riquadri) nella bozza. */
+export function ImportIcon() {
+  return (
+    <svg class="btn-ico" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="2" y="2" width="6" height="4" rx="1" />
+      <rect x="12" y="2" width="6" height="4" rx="1" />
+      <path d="M8 4h4" />
+      <path d="M10 8v8" />
+      <path d="M6.5 12.5 10 16l3.5-3.5" />
+    </svg>
+  );
+}

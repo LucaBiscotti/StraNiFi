@@ -164,6 +164,24 @@ export function serviceNodeFromSnap(draft: StructureDraft, sv: SnapService, cata
   return node;
 }
 
+/**
+ * Copia di un servizio che esiste già su NiFi (in qualunque gruppo): un servizio nuovo della bozza, con lo stesso tipo e
+ * le stesse property, tranne le sensibili (NiFi non le manda). Verrà creato nel gruppo del flusso.
+ */
+export function copyServiceNode(draft: StructureDraft, sv: SnapService, catalog: Catalog): ServiceNode {
+  const def = catalog.service({ type: sv.type, bundle: sv.bundle });
+  const descs = def?.propertyDescriptors ?? [];
+  const defaults = new Map(descs.map((d) => [d.name, d.defaultValue]));
+  const secret = new Set([...(sv.sensitive ?? []), ...descs.filter((d) => d.sensitive).map((d) => d.name)]);
+  const properties: Record<string, string> = {};
+  for (const [k, v] of Object.entries(sv.properties))
+    if (v !== null && v !== undefined && defaults.get(k) !== v && !secret.has(k)) properties[k] = v;
+  const names = new Set(draft.services.map((s) => s.name));
+  let name = `${sv.name} (copia)`;
+  for (let i = 2; names.has(name); i++) name = `${sv.name} (copia ${i})`;
+  return { uid: newId(), name, ref: { type: sv.type, bundle: sv.bundle }, properties, touched: Object.keys(properties), enable: true };
+}
+
 /** Toglie dalla bozza un servizio di un gruppo superiore senza toccarlo: chi lo usava resta collegato al suo id. */
 export function detachService(draft: StructureDraft, uid: string) {
   const id = draft.bindings[`svc:${uid}`];

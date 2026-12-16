@@ -37,6 +37,7 @@ import { alignCanvas, ALIGN_LABEL, ALIGN_SHORT, type AlignMode } from '../../mod
 import { fetchRunStates, type ShownState } from '../../nifi/run-state.ts';
 import { saveSettings, useSettings } from '../../settings.ts';
 import { TypePicker, type PickResult } from '../TypePicker.tsx';
+import { ImportIcon } from '../icons.tsx';
 import { copyAllFromNifi, nifiProcOf, type NifiProc } from '../../model/copy-props.ts';
 import { BranchWires, ScopeView } from './ChainView.tsx';
 import { FlowPanel, SelectionPanel, type PickerRequest, type Update } from './Panels.tsx';
@@ -453,8 +454,20 @@ Cambiano solo le posizioni.`)) return;
                 Premi <b>+</b> per aggiungere il primo processor: StraNiFi li collega e li allinea da solo; failure, retry e
                 simili seguono le regole a destra.
                 <br />
-                Per modificare un flusso che c'è già, selezionalo sul canvas di NiFi (o apri il suo process group) e premi{' '}
-                <b>Importa dal canvas</b>.
+                Per modificare un flusso che c'è già, selezionalo sul canvas di NiFi (o apri il suo process group) e importalo:
+                <div class="empty-import">
+                  <button
+                    class="btn import big"
+                    disabled={!!busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      importFromCanvas();
+                    }}
+                  >
+                    <ImportIcon />
+                    {busy || 'Importa dal canvas'}
+                  </button>
+                </div>
               </div>
             )}
             <div style={{ alignSelf: 'center' }} ref={contentRef}>
@@ -544,7 +557,8 @@ Cambiano solo le posizioni.`)) return;
         >
           ☑ Processor e code
         </button>
-        <button class="btn" disabled={!!busy} onClick={importFromCanvas} title="Selezione sul canvas: un process group, alcuni componenti, o niente (= il gruppo aperto)">
+        <button class="btn import" disabled={!!busy} onClick={importFromCanvas} title="Selezione sul canvas: un process group, alcuni componenti, o niente (= il gruppo aperto)">
+          <ImportIcon />
           {busy || 'Importa dal canvas'}
         </button>
         <button

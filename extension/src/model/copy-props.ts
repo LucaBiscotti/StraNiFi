@@ -91,6 +91,21 @@ export function procsOfStatus(status: any): NifiProcRef[] {
   return out;
 }
 
+/** Percorso (nomi dei gruppi dalla radice esclusa) di ogni process group, dallo stato ricorsivo. */
+export function groupPathsOfStatus(status: any): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const walk = (g: any, path: string[]) => {
+    if (!g) return;
+    if (g.id) out[g.id] = path;
+    for (const c of g.processGroupStatusSnapshots ?? []) {
+      const s = c.processGroupStatusSnapshot ?? c;
+      walk(s, [...path, s?.name ?? '']);
+    }
+  };
+  walk(status?.processGroupStatus?.aggregateSnapshot, []);
+  return out;
+}
+
 /** La configurazione di un processor letta da `/processors/{id}`. */
 export interface NifiProc {
   id: string;

@@ -121,6 +121,7 @@ export function BoringTab({ draft, plan, update, catalog, api, adapter, info, on
           {remote.error && <div class="error">Non riesco a leggere da NiFi: {remote.error}</div>}
           {tab === 'services' ? (
             <ServicesPanel
+              api={api}
               draft={draft}
               update={update}
               catalog={catalog}

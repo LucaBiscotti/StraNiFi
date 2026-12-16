@@ -163,6 +163,12 @@ label.check { display: flex; gap: 8px; align-items: center; margin-bottom: 10px;
 .btn:hover:not(:disabled) { background: #e9f1f2; }
 .btn.primary { background: var(--teal); border-color: var(--teal); color: #fff; }
 .btn.primary:hover:not(:disabled) { background: #00393a; }
+.btn.import { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--teal); background: #e6f2f2; border-color: var(--teal); }
+.btn.import:hover:not(:disabled) { background: var(--teal); color: #fff; }
+.btn .btn-ico { flex: none; }
+.btn.import.big { font-size: 14px; padding: 8px 18px; }
+.btn.import.big .btn-ico { width: 20px; height: 20px; }
+.empty-import { margin-top: 12px; text-align: center; }
 .btn.danger { color: var(--danger); border-color: #d9a39d; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.small { padding: 2px 8px; font-size: 12px; }
@@ -671,6 +677,10 @@ aside.attrs.wide { width: min(55vw, 900px); }
 .copy-nifi-list li { padding: 3px 6px; cursor: pointer; border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .copy-nifi-list li:hover { background: #e6f2f2; }
 .picker .copy-nifi-list { max-height: 45vh; margin-top: 8px; }
+.svc-add { margin: 6px 0 10px; }
+.svc-add .copy-nifi-list li { display: flex; gap: 8px; align-items: baseline; }
+.svc-add > input, .svc-add .row + .row { margin-top: 6px; }
+.svc-inline { margin: 6px 0 10px 12px; padding: 8px 10px; border-left: 3px solid var(--teal); background: #f7fafa; }
 .copy-nifi-list li .b { color: var(--muted); font-size: 11px; margin-left: 8px; }
 .state-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .state-tabs { display: flex; gap: 6px; margin-top: 10px; }
