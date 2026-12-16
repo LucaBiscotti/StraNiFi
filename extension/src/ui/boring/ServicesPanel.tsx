@@ -20,10 +20,13 @@ import type { Catalog, PropDesc } from '../../nifi/catalog.ts';
 import type { SnapService } from '../../nifi/snapshot.ts';
 import { shortType } from '../../nifi/types.ts';
 import { DynamicTable, PropField, type EditProps } from '../life/fields.tsx';
+import type { NiFiApi } from '../../nifi/api.ts';
+import { ServiceAdd } from './ServiceAdd.tsx';
 
 type Update = (fn: (d: StructureDraft) => void) => void;
 
-interface Props {
+export interface ServicesProps {
+  api: NiFiApi;
   draft: StructureDraft;
   update: Update;
   catalog: Catalog;
@@ -39,7 +42,7 @@ const val = (e: Event) => (e.target as HTMLInputElement).value;
 const STATE_LABEL: Record<string, string> = { ENABLED: 'attivo', DISABLED: 'disattivato', ENABLING: 'in attivazione', DISABLING: 'in disattivazione' };
 
 /** Tendina per scegliere il servizio di una property: della bozza, già su NiFi, o nuovo di un certo tipo. */
-function ServiceSelect({ slot, props }: { slot: Pick<ServiceSlot, 'owner' | 'ownerUid' | 'desc' | 'api' | 'value'>; props: Props }) {
+export function ServiceSelect({ slot, props }: { slot: Pick<ServiceSlot, 'owner' | 'ownerUid' | 'desc' | 'api' | 'value'>; props: ServicesProps }) {
   const { draft, update, catalog, existing } = props;
   const target = slotTarget(slot.value, draft, existing);
   const current =
@@ -101,7 +104,7 @@ function ServiceSelect({ slot, props }: { slot: Pick<ServiceSlot, 'owner' | 'own
 }
 
 /** Le property di un servizio della bozza. */
-function ServiceEditor({ svc, props }: { svc: ServiceNode; props: Props }) {
+export function ServiceEditor({ svc, props }: { svc: ServiceNode; props: ServicesProps }) {
   const { draft, update, catalog, existing } = props;
   const [showOptional, setShowOptional] = useState(false);
   const def = catalog.service(svc.ref);
@@ -208,7 +211,7 @@ function ServiceEditor({ svc, props }: { svc: ServiceNode; props: Props }) {
 }
 
 /** Servizi dei gruppi superiori: si possono portare nella bozza per modificarli. */
-function InheritedList(props: Props) {
+function InheritedList(props: ServicesProps) {
   const { draft, update, catalog, existing, home, groupNames } = props;
   const bound = new Set(Object.values(draft.bindings));
   const list = existing.filter((s) => s.groupId !== home && !bound.has(s.id));
@@ -245,7 +248,7 @@ function InheritedList(props: Props) {
   );
 }
 
-export function ServicesPanel(props: Props) {
+export function ServicesPanel(props: ServicesProps) {
   const { draft, update, catalog, existing, selected } = props;
   const [result, setResult] = useState<AutoLinkResult | null>(null);
   const slots = serviceSlots(draft, catalog).filter((s) => s.owner === 'processor');
@@ -310,9 +313,10 @@ export function ServicesPanel(props: Props) {
           </div>
         ))}
         <InheritedList {...props} />
+        <h3>Servizi della bozza</h3>
+        <ServiceAdd api={props.api} catalog={catalog} update={update} onAdded={(uid) => props.setSelected(uid)} />
         {draft.services.length > 0 && (
           <>
-            <h3>Servizi della bozza</h3>
             <div class="chips">
               {draft.services.map((s) => (
                 <button key={s.uid} class={'chip' + (s.uid === selected ? ' on' : '')} onClick={() => props.setSelected(s.uid)}>

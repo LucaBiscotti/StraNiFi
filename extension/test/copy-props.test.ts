@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CatalogLike, PropDesc } from '../src/nifi/catalog.ts';
-import { copyAllFromNifi, copyFromNifi, copyKeys, copyProps, nifiCopyKeys, nifiProcOf, procsOfStatus, sameTypeTargets } from '../src/model/copy-props.ts';
+import { groupPathsOfStatus, copyAllFromNifi, copyFromNifi, copyKeys, copyProps, nifiCopyKeys, nifiProcOf, procsOfStatus, sameTypeTargets } from '../src/model/copy-props.ts';
 import { defaultDraft, newProcessorNode, type ProcessorNode, type StructureDraft } from '../src/model/structure.ts';
 
 const desc = (name: string, o: Partial<PropDesc> = {}): PropDesc => ({ name, displayName: name, required: false, sensitive: false, ...o });
@@ -141,4 +141,17 @@ test('copyAllFromNifi: il nuovo processor prende property, scheduling e relation
   assert.deepEqual(n.properties, { URL: 'https://x', grandi: '${size:gt(10)}', piccoli: '${size:le(10)}' }, 'tutto tranne la sensibile');
   assert.deepEqual(n.extraRels, ['grandi', 'piccoli'], 'relationship dinamiche (il catalogo finto non ne ha di base)');
   assert.equal(n.scheduling?.period, '1 min');
+});
+
+test('groupPathsOfStatus: percorso di ogni process group', () => {
+  const status = {
+    processGroupStatus: {
+      aggregateSnapshot: {
+        id: 'root',
+        name: 'NiFi Flow',
+        processGroupStatusSnapshots: [{ processGroupStatusSnapshot: { id: 'a', name: 'A', processGroupStatusSnapshots: [{ processGroupStatusSnapshot: { id: 'b', name: 'B' } }] } }],
+      },
+    },
+  };
+  assert.deepEqual(groupPathsOfStatus(status), { root: [], a: ['A'], b: ['A', 'B'] });
 });

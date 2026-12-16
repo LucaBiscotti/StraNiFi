@@ -6,11 +6,21 @@ import { procsOfStatus, type NifiProcRef } from '../model/copy-props.ts';
 import type { NiFiApi } from '../nifi/api.ts';
 
 let cache: NifiProcRef[] | undefined;
+let status: any;
+
+/** Lo stato ricorsivo di tutto il flusso (nomi di processor e gruppi), letto una volta; con `fresh` si rilegge. */
+export async function loadNifiStatus(api: NiFiApi, fresh = false): Promise<any> {
+  if (fresh || !status) {
+    status = await api.get('/flow/process-groups/root/status?recursive=true');
+    cache = undefined;
+  }
+  return status;
+}
 
 /** I processor di NiFi, letti una volta (con `fresh` si rileggono). */
 export async function loadNifiProcs(api: NiFiApi, fresh = false): Promise<NifiProcRef[]> {
-  if (fresh || !cache) cache = procsOfStatus(await api.get('/flow/process-groups/root/status?recursive=true'));
-  return cache;
+  const st = await loadNifiStatus(api, fresh);
+  return (cache ??= procsOfStatus(st));
 }
 
 interface Props {

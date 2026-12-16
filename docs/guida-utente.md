@@ -313,6 +313,12 @@ spuntano le property da prendere e, se serve, scheduling e concorrenza. Poi "Cop
 della bozza; su NiFi vanno con la sincronizzazione. Le property sensibili non escono da NiFi: vanno reinserite a mano.
 Una property che sul sorgente è al default torna al default anche sul processor della bozza.
 
+**Controller service del processor.** Nella scheda delle property, sotto **Controller service**, ogni property che
+vuole un servizio ha la sua tendina: si sceglie un servizio della bozza, uno che esiste già su NiFi o se ne crea uno
+nuovo, come in Boring stuff. **Modifica** apre lì sotto le property del servizio. Un servizio che esiste solo su NiFi
+viene prima portato nella bozza; se sta in un gruppo superiore, la modifica vale per tutti i flussi che lo usano. Le
+modifiche vanno su NiFi con la sincronizzazione.
+
 ### 1.7 Boring stuff
 
 Le cose noiose ma necessarie, in sei schede, più quattro strumenti che lavorano direttamente su NiFi (dopo la linea
@@ -325,6 +331,10 @@ verticale):
   I servizi definiti in un **gruppo superiore** compaiono a parte: si possono usare e anche modificare (la modifica
   vale per tutti i flussi che li usano, e l'anteprima lo dice); **Togli dalla bozza** smette di gestirli senza toccarli
   su NiFi. StraNiFi non li crea e non li elimina mai.
+  Sotto "Servizi della bozza", **+ Nuovo controller service** aggiunge un servizio di qualsiasi tipo, anche se nessun
+  processor lo usa ancora. **Copia da NiFi…** elenca i controller service di tutti i process group, con tipo e percorso,
+  e ne aggiunge una copia: stesso tipo e stesse property, nome "… (copia)". Le property sensibili non escono da NiFi e
+  vanno reinserite. I servizi nuovi e le copie vengono creati nel process group del flusso con **Applica**.
 - **Parametri**: un parameter context per il flusso. **Trasforma una property in parametro** sostituisce il valore
   con `#{nome}` in tutti i processor che lo usano. Sulla 1.x c'è anche la sezione **Variabili (NiFi 1.x)**: le
   variabili del process group (variable registry), da usare con `${nome}` nelle property che accettano l'Expression

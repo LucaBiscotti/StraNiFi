@@ -20,7 +20,7 @@ import {
 import type { NiFiApi } from '../../nifi/api.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
-import { groupSettingsOf, parseFlow } from '../../nifi/snapshot.ts';
+import { fetchBoring, groupSettingsOf, parseFlow, type BoringSnapshot } from '../../nifi/snapshot.ts';
 import { GroupForm, type GroupConfig } from './GroupForm.tsx';
 import { FindBar, useFindShortcut, type FindItem } from '../FindBar.tsx';
 import { shortType } from '../../nifi/types.ts';
@@ -33,6 +33,8 @@ import { ElHelp, textFieldOf, type TextField } from './ElHelp.tsx';
 import { MiniMap } from './MiniMap.tsx';
 import { SchedulingForm } from './SchedulingForm.tsx';
 import { CopyProps } from './CopyProps.tsx';
+import { CopyFromNifi } from './CopyFromNifi.tsx';
+import { ServiceSlotField, type LifeServices } from './ServiceSlotField.tsx';
 
 interface Props {
   draft: StructureDraft;
@@ -124,6 +126,30 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
       alive = false;
     };
   }, [node?.uid, node && draft.bindings[node.uid]]);
+
+  // Controller service visibili dal flusso (del suo gruppo e di quelli superiori): per sceglierli e modificarli da qui.
+  const [svcRemote, setSvcRemote] = useState<{ groupId: string; boring: BoringSnapshot } | undefined>();
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const groupId = draft.target?.groupId ?? (await adapter.currentGroupId());
+      const boring = await fetchBoring(api, groupId);
+      if (alive) setSvcRemote({ groupId, boring });
+    })().catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [draft.target?.groupId]);
+  const svcCtx: LifeServices = {
+    api,
+    draft,
+    update,
+    catalog,
+    existing: svcRemote?.boring.services ?? [],
+    // Il gruppo conta solo se il flusso vive lì (non se ne verrà creato uno nuovo).
+    home: draft.target || !draft.wrapInGroup ? svcRemote?.groupId : undefined,
+    groupNames: svcRemote?.boring.groupNames ?? {},
+  };
 
   // Gruppo del flusso: quello legato; se si crea, il gruppo aperto (o nessuno: lo crea il flusso, col suo nome).
   const newHome = !draft.target && draft.wrapInGroup;
@@ -413,7 +439,13 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
             ) : tab === 'sched' ? (
               <SchedulingForm node={node} def={def} edit={edit} />
             ) : (
-              <PropertyForm node={node} def={def} edit={edit} dynamicElsewhere={special && def && special !== 'jolt' ? SPECIAL_LABEL[special] : undefined} />
+              <PropertyForm
+                node={node}
+                def={def}
+                edit={edit}
+                dynamicElsewhere={special && def && special !== 'jolt' ? SPECIAL_LABEL[special] : undefined}
+                renderService={(d) => <ServiceSlotField node={node} desc={d} ctx={svcCtx} />}
+              />
             )}
             {tab !== 'sched' && (
               <div class="life-tools">
@@ -441,6 +473,7 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
           <MiniMap plan={plan} scope={scope} current={node.uid} onPick={setFocus} />
           {lists(node.uid)}
           <CopyProps draft={draft} catalog={catalog} node={node} update={update} />
+          <CopyFromNifi key={node.uid} api={api} catalog={catalog} node={node} update={update} />
         </div>
       </div>
       <div class="footer">
