@@ -8,7 +8,7 @@ import { onLang, setLang, tr, trLines } from './i18n/i18n.ts';
 import { translateTree } from './i18n/dom.ts';
 import { detectNiFi, type Detection } from './nifi/detect.ts';
 import { App, type DialogKind } from './ui/App.tsx';
-import { attachTooltip, HIGHWAY_SVG, makeToolbarButton, X_SVG } from './ui/icons.tsx';
+import { attachTooltip, HIGHWAY_SVG, LIVE_LOG_SVG, makeToolbarButton, X_SVG } from './ui/icons.tsx';
 import { css } from './ui/styles.ts';
 import { ViewerRoot } from './ui/viewer/ViewerRoot.tsx';
 import { viewerTarget } from './nifi/content-ref.ts';
@@ -76,6 +76,7 @@ async function main() {
   const buttons: [HTMLButtonElement, string][] = [
     [makeToolbarButton('x', X_SVG, () => open('x')), 'Processor X'],
     [makeToolbarButton('highway', HIGHWAY_SVG, () => open('highway')), 'Autostrade'],
+    [makeToolbarButton('livelog', LIVE_LOG_SVG, () => open('livelog')), 'Live Log'],
   ];
   const tipStyle = info.major >= 2 ? 'v2' : 'v1';
   for (const [b, t] of buttons) attachTooltip(b, () => tr(t), tipStyle);
