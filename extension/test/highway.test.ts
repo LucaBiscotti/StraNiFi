@@ -559,3 +559,40 @@ test('TEMPO sui processor originali: componenti fermi dentro un sottogruppo chiu
   );
   assert.deepEqual(insideIds(agg), { conns: ['k1'], procs: ['p1', 'p2', 'p3'] });
 });
+
+test('TEMPO: tempo massimo facoltativo, di norma nessun limite', () => {
+  const g = flow();
+  const base = { ...defaultTest(30), sel: { start: 'UA', ends: ['PUT'], excluded: [] } };
+  const free = planRun(g, base, undefined, true);
+  assert.ok(!('error' in free));
+  assert.equal(free.timeoutMs, Infinity, 'senza tempo massimo non scade');
+  const capped = planRun(g, { ...base, timeLimitSec: 120 }, undefined, true);
+  assert.ok(!('error' in capped));
+  assert.equal(capped.timeoutMs, 120000);
+  const flowPlan = planRun(g, base);
+  assert.ok(!('error' in flowPlan));
+  assert.equal(flowPlan.timeoutMs, 30000, 'FLOW tiene il suo timeout');
+});
+
+test('TEMPO sui processor originali: le porte di un sottogruppo aperto contano (code da svuotare, porte da avviare)', async () => {
+  const { virtualPath, portsOf } = await import('../src/model/highway-original.ts');
+  // A → [porta in] → B dentro il sottogruppo aperto: nel grafo un solo collegamento virtuale "k1>k2"
+  const edges = [
+    { id: 'k0', to: 'A' },
+    { id: 'k1>k2', to: 'B', virtual: true },
+  ];
+  const dest = new Map([
+    ['k0', 'A'],
+    ['k1', 'porta-in'],
+    ['k2', 'B'],
+  ]);
+  const vp = virtualPath(edges, dest);
+  assert.deepEqual(vp.conns, ['k1', 'k2'], 'la coda davanti alla porta fa parte del percorso');
+  assert.deepEqual([...vp.ports], [['porta-in', 'B']], 'la porta va avviata; chi è in coda lì sta andando verso B');
+  const ports = portsOf({
+    inputPortStatusSnapshots: [{ portStatusSnapshot: { id: 'porta-in', name: 'in', runStatus: 'Stopped' } }],
+    processGroupStatusSnapshots: [{ processGroupStatusSnapshot: { outputPortStatusSnapshots: [{ portStatusSnapshot: { id: 'out', name: 'out', runStatus: 'Running' } }] } }],
+  });
+  assert.deepEqual(ports.get('porta-in'), { kind: 'input-port', name: 'in', runStatus: 'Stopped' });
+  assert.equal(ports.get('out')?.kind, 'output-port');
+});

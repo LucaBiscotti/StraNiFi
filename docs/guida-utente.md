@@ -557,6 +557,19 @@ l'avanzamento, **Apri** per tornare alla finestra e **Ferma** per interromperlo.
 dice com'è andato e **Vedi i risultati** riapre la finestra sui risultati. Ricaricare o lasciare la pagina di NiFi
 invece interrompe il test: mentre un test gira il browser chiede conferma prima di uscire.
 
+**Processor eseguiti.** A fine test una tabella fa il resoconto di ogni processor del tratto:
+- **Lavoro**: il tempo totale passato a lavorare (la somma dei task) e il tempo medio di un task. La barra lo confronta
+  con gli altri; il processor che ha lavorato di più è segnato **più lento**;
+- **Attivo**: dal primo all'ultimo momento in cui ha lavorato, contando dall'inizio del test;
+- **Task**: le esecuzioni, e i thread al lavoro insieme se più di uno;
+- **Entrati**, **Usciti** e **Dati** (byte letti e scritti);
+- **Dove li ha mandati**: quanti flowfile per coda in uscita. Quelle che di solito vogliono dire un problema
+  (`failure`, `retry`, `error`, …) sono in rosso;
+- **Errori**: errori e avvisi dei bollettini di NiFi, con i primi messaggi.
+
+Un processor che non ha mai lavorato è "non eseguito". I numeri vengono dai contatori di NiFi letti a ogni controllo.
+Sui processor originali includono anche l'altro traffico passato nello stesso momento.
+
 
 Per ogni uscita: quanti flowfile, i loro attributi (con le differenze rispetto all'esempio: nuovi, cambiati, uguali)
 e il contenuto (JSON indentato; per i file binari o troppo grandi un avviso). In cima ci sono il verdetto dei controlli
@@ -590,6 +603,9 @@ solo quando è uscito dal traguardo anche l'ultimo flowfile partito: se un file 
 l'arrivo del millesimo. Il percorso si sceglie come in FLOW (scheda **Percorso** o elenco a sinistra), gli esempi in
 **Ingresso** (oppure, se la partenza è una sorgente, le esecuzioni). Poi **⏱ Avvia e cronometra**.
 
+Di norma la misura non ha un tempo massimo: va avanti finché il percorso non si svuota, anche con uno scheduling lento,
+e si interrompe con **Ferma**. La spunta **tempo massimo** in basso ne mette uno, in secondi.
+
 **Dal vivo.** Mentre la misura gira, la scheda **Risultati** mostra dove sta il flusso: quanti flowfile sono arrivati
 e quanti sono ancora nel percorso, e una barra con la strada già fatta dai più indietro. Sotto c'è l'elenco dei
 componenti del percorso: per ognuno i flowfile in coda davanti a lui, se sta lavorando, e quanti processor mancano da
@@ -617,7 +633,9 @@ processor veri. Partenza e traguardo devono essere processor.
   alla fine. Se la partenza è una sorgente (es. ListFile) viene eseguita con *Run Once*; se è già in esecuzione va
   fermata prima.
 - Tutti i componenti inclusi nel percorso che sono fermi vengono avviati e, alla fine, fermati di nuovo: i processor,
-  le porte dei sottogruppi aperti e quello che c'è dentro i sottogruppi chiusi. Quelli disabilitati vanno abilitati o
+  le porte dei sottogruppi aperti (anche quelle che il grafo salta, tra un processor fuori e uno dentro il
+  sottogruppo) e quello che c'è dentro i sottogruppi chiusi. I flowfile in coda davanti a una porta contano come ancora
+  nel percorso. Quelli disabilitati vanno abilitati o
   esclusi.
 - **I flowfile proseguono come dati veri**, anche dopo il traguardo: per questo serve **Ho capito**.
 - Il traguardo non si può catturare senza toccare il flusso: l'arrivo è il contatore dei flowfile lavorati dal
@@ -630,6 +648,14 @@ processor veri. Partenza e traguardo devono essere processor.
 La vista **SUITE** elenca i test salvati nel process group aperto (SINGLE e FLOW). **▶ Esegui** li lancia uno dopo
 l'altro e mostra l'esito di ognuno (✓ riuscito, ✗ controlli falliti, ⚠ errore); **Apri** porta al test. Comodo dopo una
 modifica al flusso, per vedere che i casi di prima funzionano ancora.
+
+### 2.6 Live Log: statistiche dei processor evidenziati
+
+Nel Live Log, modalità **Avanzamento & Errori**, la colonna **★** della tabella evidenzia un processor. Con
+**★ Evidenzia la selezione** si evidenziano invece i processor selezionati sul canvas. Per gli evidenziati, sotto la
+tabella compaiono le stesse statistiche del resoconto di Autostrade: lavoro, attività, task, flowfile, dati, code in
+uscita, errori. Contano da quando il Live Log è partito; **Azzera** le fa ripartire da adesso e **Togli tutti** toglie
+l'evidenziazione. Sono numeri del flusso vero: contano tutto il traffico che passa.
 
 ## 3. Contenuto dei flowfile ("View content")
 

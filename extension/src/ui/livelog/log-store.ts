@@ -21,6 +21,7 @@ import {
   setProcessorBulletinInfo,
   type QuietScriptProc,
 } from '../../nifi/live-log.ts';
+import { StatsAcc, type ProcStat } from '../../model/highway-stats.ts';
 
 export interface LiveLogState {
   active: boolean;
@@ -39,6 +40,10 @@ export interface LiveLogState {
   lastBulletinId?: number;
   lastProvMs: number;
   error?: string;
+  /** Processor evidenziati: id -> nome. Le loro statistiche contano da `statsSince`. */
+  highlight: Map<string, string>;
+  procStats: ProcStat[];
+  statsSince?: number;
 }
 
 const initialState = (): LiveLogState => ({
@@ -56,7 +61,41 @@ const initialState = (): LiveLogState => ({
   componentGroup: new Map(),
   quietScripts: [],
   lastProvMs: Date.now() - 5000,
+  highlight: new Map(),
+  procStats: [],
 });
+
+/** Statistiche di tutti i processor dell'ambito, da quando il Live Log è partito (o dall'ultimo "Azzera"). */
+let acc: StatsAcc | undefined;
+
+function statsNow(highlight = state.highlight): ProcStat[] {
+  if (!acc || !highlight.size) return [];
+  const nodes = [...highlight].map(([id, name]) => ({ id, name, kind: 'processor' }) as any);
+  const bulletins = state.entries
+    .filter((e) => e.kind === 'bulletin' && highlight.has(e.componentId) && (!state.statsSince || e.time >= state.statsSince))
+    .map((e: any) => ({ level: e.level, source: e.componentName, message: e.message }));
+  return acc.result(nodes, bulletins);
+}
+
+/** Evidenzia o toglie un processor. */
+export function toggleHighlight(id: string, name: string) {
+  const h = new Map(state.highlight);
+  h.has(id) ? h.delete(id) : h.set(id, name);
+  setState({ highlight: h, procStats: statsNow(h) });
+}
+
+/** Evidenzia questi processor (es. la selezione del canvas), al posto di quelli di prima. */
+export function setHighlight(list: { id: string; name: string }[]) {
+  const h = new Map(list.map((x) => [x.id, x.name]));
+  setState({ highlight: h, procStats: statsNow(h) });
+}
+
+/** Le statistiche ripartono da adesso. */
+export function resetStats() {
+  acc = undefined;
+  setState({ statsSince: undefined, procStats: [] });
+  if (currentApi && !state.paused) void pollOnce();
+}
 
 let state: LiveLogState = initialState();
 const subs = new Set<() => void>();
@@ -150,6 +189,15 @@ async function pollOnce() {
     const nextProvMs = prov.events.length ? Math.max(state.lastProvMs, maxProvTime - 2000) : state.lastProvMs;
 
     const merged = mergeLogEntries(state.entries, [...bulletins, ...provEntries], 2000);
+    if (status) {
+      const now = Date.now();
+      if (!acc) {
+        // Base: lo stato attuale (i contatori di NiFi hanno già il traffico degli ultimi 5 minuti).
+        acc = new StatsAcc(now, (id) => id);
+        acc.base(status.stats);
+        state = { ...state, statsSince: now };
+      } else acc.step(status.stats, now);
+    }
     const procs = status?.procs ?? state.procs;
     const baseline = state.baseline.size ? state.baseline : buildBaseline(procs);
 
@@ -164,6 +212,7 @@ async function pollOnce() {
       error: prov.errors[0],
       polling: false,
     });
+    if (state.highlight.size) setState({ procStats: statsNow() });
   } catch (e) {
     setState({ error: (e as Error).message, polling: false });
   } finally {
@@ -186,6 +235,7 @@ export async function startLiveLog(api: NiFiApi, adapter: UiAdapter): Promise<vo
   currentApi = api;
   currentAdapter = adapter;
   if (!state.active) {
+    acc = undefined;
     state = {
       ...initialState(),
       active: true,
@@ -223,12 +273,14 @@ export function clearLiveLog() {
 
 export function stopLiveLog() {
   clearTimer();
+  acc = undefined;
   state = initialState();
   notify();
 }
 
 export function setLiveLogScope(scope: LogScope) {
-  setState({ scope });
+  acc = undefined;
+  setState({ scope, statsSince: undefined });
   if (currentApi && currentAdapter) void refreshLiveScope(currentApi, currentAdapter);
 }
 

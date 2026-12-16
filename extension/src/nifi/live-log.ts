@@ -8,6 +8,7 @@ import {
   type ProcStatusSnap,
 } from '../model/live-log.ts';
 import { eventsOf, type ProvEvent } from '../model/provenance.ts';
+import { statsSnapshotOf, type StatsSnapshot } from '../model/highway-stats.ts';
 import type { NiFiApi } from './api.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -17,6 +18,8 @@ export interface SubtreeScope {
   /** Mappa componentId -> groupId per centrare i componenti sul canvas. */
   componentGroup: Map<string, string>;
   procs: ProcStatusSnap[];
+  /** Contatori per le statistiche dei processor evidenziati. */
+  stats: StatsSnapshot;
 }
 
 /** Raccoglie tutti i process group del sottoalbero, la mappa componente -> gruppo e lo stato dei processor. */
@@ -24,7 +27,7 @@ export async function collectSubtreeScope(api: NiFiApi, rootGroupId: string): Pr
   const json = await api.get(`/flow/process-groups/${encodeURIComponent(rootGroupId)}/status?recursive=true`);
   const res = parseStatusSnapshot(json);
   res.groupIds.add(rootGroupId);
-  return res;
+  return { ...res, stats: statsSnapshotOf(json?.processGroupStatus?.aggregateSnapshot) };
 }
 
 /** Legge gli ultimi bulletin da `/flow/bulletin-board` (opzionalmente dopo `afterId`). */

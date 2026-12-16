@@ -86,6 +86,8 @@
   - [x] Boring stuff: nuovo controller service di qualsiasi tipo e copia di uno che esiste già su NiFi
   - [x] Life: scegliere e modificare i controller service a cui punta un processor
   - [x] Highway TEMPO: vista dal vivo (dove sono i flowfile, processor che mancano al traguardo); grafo del percorso trascinabile e con zoom; sui processor originali si avvia tutto il percorso (porte e sottogruppi chiusi compresi)
+  - [x] Highway TEMPO: tempo massimo facoltativo; porte dei sottogruppi aperti avviate e contate sui processor originali
+  - [x] Resoconto per processor a fine test (Autostrade) e per i processor evidenziati (Live Log)
   - [x] Highway: property del singolo processor modificabili per il test (e salvabili nel processor)
   - [x] Highway: in cima alla lista gli ultimi n processor provati (n nelle impostazioni)
   - [x] Firefox (Manifest V3 con `browser_specific_settings`, `npm run test:firefox`)

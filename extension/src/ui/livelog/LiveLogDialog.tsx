@@ -27,13 +27,18 @@ import type { NiFiApi } from '../../nifi/api.ts';
 import type { NiFiInfo } from '../../nifi/detect.ts';
 import { fetchEvent } from '../../nifi/provenance.ts';
 import { EscClose } from '../EscClose.tsx';
+import { ProcStats } from '../ProcStats.tsx';
+import { durationText } from '../../model/highway.ts';
 import { Icon, LIVE_LOG_SVG } from '../icons.tsx';
 import {
   clearLiveLog,
   enableScriptBulletinInfo,
   pauseLiveLog,
   refreshLiveScope,
+  resetStats,
   resumeLiveLog,
+  setHighlight,
+  toggleHighlight,
   setLiveLogMode,
   setLiveLogScope,
   startLiveLog,
@@ -121,11 +126,11 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
     const all = computeProgress(filteredProcs, log.baseline);
     const q = text.trim().toLowerCase();
     return all.filter((r) => {
-      if (!showIdleProcs && !r.active) return false;
+      if (!showIdleProcs && !r.active && !log.highlight.has(r.proc.id)) return false;
       if (!q) return true;
       return r.proc.name.toLowerCase().includes(q) || r.proc.groupName.toLowerCase().includes(q);
     });
-  }, [log.procs, log.baseline, log.scope, log.groupIds, log.selectedIds, showIdleProcs, text]);
+  }, [log.procs, log.baseline, log.scope, log.groupIds, log.selectedIds, log.highlight, showIdleProcs, text]);
 
   const progressBulletins = useMemo(() => {
     const levels = mode === 'alerts' ? (['ERROR', 'WARN'] as const) : undefined;
@@ -465,6 +470,18 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
                   <span class="muted" data-no-tr>
                     ({progressRows.length})
                   </span>
+                  <span class="grow" />
+                  <button
+                    class="btn small"
+                    title="Evidenzia i processor selezionati sul canvas di NiFi e mostra le loro statistiche"
+                    onClick={async () => {
+                      const sel = (await adapter.selection()).filter((s) => s.kind === 'processor');
+                      const names = new Map(log.procs.map((p) => [p.id, p.name]));
+                      setHighlight(sel.map((s) => ({ id: s.id, name: names.get(s.id) ?? s.id })));
+                    }}
+                  >
+                    ★ Evidenzia la selezione
+                  </button>
                 </div>
                 <div class="ll-proc-scroll">
                   {!progressRows.length ? (
@@ -475,6 +492,7 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
                     <table class="ll-proc-table">
                       <thead>
                         <tr>
+                          <th title="Evidenzia: mostra le statistiche del processor">★</th>
                           <th>Processor</th>
                           <th>Stato</th>
                           <th class="num">In coda</th>
@@ -486,7 +504,15 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
                       </thead>
                       <tbody>
                         {progressRows.map(({ proc: p, deltaIn, deltaOut }) => (
-                          <tr key={p.id} class={p.activeThreads > 0 ? 'busy' : p.queuedIn > 0 ? 'queued' : ''}>
+                          <tr key={p.id} class={(p.activeThreads > 0 ? 'busy' : p.queuedIn > 0 ? 'queued' : '') + (log.highlight.has(p.id) ? ' hl' : '')}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                title="Evidenzia: mostra le statistiche del processor"
+                                checked={log.highlight.has(p.id)}
+                                onChange={() => toggleHighlight(p.id, p.name)}
+                              />
+                            </td>
                             <td>
                               <div class="ll-proc-name" data-no-tr>{p.name}</div>
                               {p.groupName && <div class="muted ll-proc-grp" data-no-tr>{p.groupName}</div>}
@@ -524,6 +550,29 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
                     </table>
                   )}
                 </div>
+                {log.highlight.size > 0 && (
+                  <div class="ll-stats">
+                    <div class="ll-box-head">
+                      <strong>{`Statistiche dei processor evidenziati (${log.highlight.size})`}</strong>
+                      <span class="grow" />
+                      <button class="btn small" onClick={resetStats} title="Le statistiche ripartono da adesso">
+                        Azzera
+                      </button>
+                      <button class="btn small" onClick={() => setHighlight([])}>
+                        Togli tutti
+                      </button>
+                    </div>
+                    <ProcStats
+                      stats={log.procStats}
+                      title=""
+                      windowNote={
+                        log.statsSince
+                          ? `Dagli ultimi ${durationText(Date.now() - log.statsSince)} (da quando il Live Log è partito o dall'ultimo "Azzera"). Contano anche i flowfile di altro traffico.`
+                          : 'In attesa del primo controllo…'
+                      }
+                    />
+                  </div>
+                )}
               </div>
 
               <div class="ll-bul-box">

@@ -594,10 +594,26 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
           )}
           {test && mode !== 'suite' && (
             <>
-              <label class="row muted" title="Oltre questo tempo il test si ferma comunque">
-                max
-                <input type="number" min={5} max={600} style={{ width: '64px' }} value={test.timeoutSec} onInput={(e) => update((t) => (t.timeoutSec = Math.max(5, +val(e) || 30)))} />s
-              </label>
+              {mode === 'time' ? (
+                <label class="row muted" title="Facoltativo: senza, la misura va avanti finché il percorso non si svuota (o si ferma)">
+                  <input
+                    type="checkbox"
+                    checked={test.timeLimitSec !== undefined}
+                    onChange={(e) => update((t) => ((e.target as HTMLInputElement).checked ? (t.timeLimitSec = 300) : delete t.timeLimitSec))}
+                  />
+                  tempo massimo
+                  {test.timeLimitSec !== undefined && (
+                    <>
+                      <input type="number" min={5} style={{ width: '72px' }} value={test.timeLimitSec} onInput={(e) => update((t) => (t.timeLimitSec = Math.max(5, +val(e) || 300)))} />s
+                    </>
+                  )}
+                </label>
+              ) : (
+                <label class="row muted" title="Oltre questo tempo il test si ferma comunque">
+                  max
+                  <input type="number" min={5} max={600} style={{ width: '64px' }} value={test.timeoutSec} onInput={(e) => update((t) => (t.timeoutSec = Math.max(5, +val(e) || 30)))} />s
+                </label>
+              )}
               {mode === 'time' && (
                 <label
                   class="check muted"

@@ -6,6 +6,7 @@ import { withExpected } from '../../model/ai-texts.ts';
 import type { Catalog } from '../../nifi/catalog.ts';
 import { aiTextsNow, setAiTexts } from '../../storage.ts';
 import { AiSend } from '../nifai/AiSend.tsx';
+import { ProcStats } from '../ProcStats.tsx';
 import {
   attrDiff,
   checkAttr,
@@ -314,6 +315,7 @@ export function Results({ result, test, onUseAsSample, onRemoveKept, start, cata
       )}
       {result.error && <div class="error">{result.error}</div>}
       {result.timing && <TimingPanel t={result.timing} stop={result.stop} keepSchedule={test.keepSchedule} original={result.timing.original} />}
+      {result.procStats && <ProcStats stats={result.procStats} title="Processor eseguiti" />}
       {start && <AiDebug key={start.id} start={start} catalog={catalog} test={test} result={result} outcomes={outcomes} flow={flow} />}
       {outcomes.length > 0 && (
         <ul class="outcomes">

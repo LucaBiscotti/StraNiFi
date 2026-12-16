@@ -32,6 +32,7 @@ import {
   type Sample,
   type TestParam,
 } from './highway.ts';
+import { StatsAcc, statsSnapshotOf, type StatsSnapshot } from './highway-stats.ts';
 
 export const TEMP_PREFIX = 'StraNiFi Highway · ';
 /** Flowfile letti per ogni uscita (attributi e contenuto). */
@@ -130,7 +131,9 @@ export function planRun(g: HwGraph, test: HwTest, single?: string, timing = fals
     sourceRuns: Math.max(1, Math.floor(test.sourceRuns || 1)),
     minOut: timing ? undefined : test.minOut,
     maxOut: timing ? undefined : test.maxOut,
-    timeoutMs: Math.max(5, test.timeoutSec || 30) * 1000,
+    // TEMPO: nessun limite, se non lo si chiede; un flusso lento si misura fino in fondo (si ferma da solo quando
+    // il percorso è vuoto, o resta fermo).
+    timeoutMs: timing ? (test.timeLimitSec ? Math.max(5, test.timeLimitSec) * 1000 : Infinity) : Math.max(5, test.timeoutSec || 30) * 1000,
     keep: test.keep,
     origin: { x: minX, y: maxY + 400 },
     props,
@@ -151,11 +154,12 @@ interface StatusInfo {
   activity: number;
   groupIds: Set<string>;
   live: LiveStatus;
+  stats: StatsSnapshot;
 }
 
 async function groupStatus(api: NiFiApi, groupId: string): Promise<StatusInfo> {
   const s = (await api.get(`/flow/process-groups/${groupId}/status?recursive=true`)).processGroupStatus.aggregateSnapshot;
-  const info: StatusInfo = { threads: s.activeThreadCount ?? 0, queued: new Map(), activity: 0, groupIds: new Set(), live: parseStatus(s) };
+  const info: StatusInfo = { threads: s.activeThreadCount ?? 0, queued: new Map(), activity: 0, groupIds: new Set(), live: parseStatus(s), stats: statsSnapshotOf(s) };
   const walk = (g: any) => {
     info.groupIds.add(g.id);
     for (const c of g.connectionStatusSnapshots ?? []) {
@@ -634,6 +638,9 @@ export async function runHighway(
     }
     for (const h of helpers) await setRunStatus(api, h, 'RUNNING');
     const t1 = Date.now();
+    // Resoconto per processor: il gruppo di test è nuovo, i suoi contatori partono da zero.
+    const back = new Map([...copy].map(([orig, c]) => [c, orig]));
+    const stats = new StatsAcc(t1, (id) => back.get(id), true);
     progress('Invio i flowfile di esempio…');
     for (const g of gens) await setRunStatus(api, g, 'RUN_ONCE');
     for (const g of gens) await waitRunOnce(api, g, cancel);
@@ -669,6 +676,7 @@ export async function runHighway(
       await sleep(pollMs);
       const st = await groupStatus(api, temp);
       const now = Date.now();
+      stats.step(st.stats, now);
       maxGap = Math.max(maxGap, now - lastPoll);
       lastPoll = now;
       let out = 0;
@@ -683,7 +691,6 @@ export async function runHighway(
         lastSeenAt = now;
       }
       if (plan.finish && onLive) {
-        const back = new Map([...copy].map(([orig, c]) => [c, orig]));
         const c = liveCounts(st.live, (id) => back.get(id));
         onLive(liveView(plan.nodes, plan.edges, plan.start.id, plan.finish, c.queuedTo, c.active, arrived));
       }
@@ -710,7 +717,9 @@ export async function runHighway(
         result.stop = 'done';
         break;
       }
-      if (st.threads === 0 && Date.now() - idleSince > 4000) {
+      // TEMPO aspetta finché ci sono flowfile nel percorso (anche con uno scheduling lento): si ferma con "Ferma"
+      // o col tempo massimo, se impostato.
+      if (!plan.finish && st.threads === 0 && Date.now() - idleSince > 4000) {
         result.stop = 'idle';
         break;
       }
@@ -766,6 +775,7 @@ export async function runHighway(
     } catch {
       /* bollettini non leggibili: non fondamentali */
     }
+    result.procStats = stats.result(plan.nodes, result.bulletins);
   } catch (e) {
     result.error = (e as Error).message;
   } finally {

@@ -6,7 +6,8 @@
 import type { NiFiApi } from '../nifi/api.ts';
 import type { Catalog } from '../nifi/catalog.ts';
 import { dropQueue } from '../nifi/queues.ts';
-import { decoderProps, durationText, generatorProps, liveCounts, liveView, parseStatus, timingOf, type LiveView, type RunResult } from './highway.ts';
+import { decoderProps, durationText, generatorProps, liveCounts, liveView, parseStatus, timingOf, type HwEdge, type LiveView, type RunResult } from './highway.ts';
+import { StatsAcc, statsSnapshotOf, type StatsSnapshot } from './highway-stats.ts';
 import { decoderType, generatorType, setRunStatus, TEMP_PREFIX, waitRunOnce, type Cancel, type RunPlan } from './highway-run.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -66,6 +67,45 @@ export function insideIds(aggregate: any): { conns: string[]; procs: string[] } 
   return out;
 }
 
+/** Porte di ingresso e di uscita (a ogni livello) con il loro stato. */
+export function portsOf(aggregate: any): Map<string, { kind: 'input-port' | 'output-port'; name: string; runStatus: string }> {
+  const out = new Map<string, { kind: 'input-port' | 'output-port'; name: string; runStatus: string }>();
+  const walk = (g: any) => {
+    for (const p of g?.inputPortStatusSnapshots ?? []) {
+      const x = p.portStatusSnapshot;
+      if (x?.id) out.set(x.id, { kind: 'input-port', name: x.name ?? '', runStatus: x.runStatus ?? '' });
+    }
+    for (const p of g?.outputPortStatusSnapshots ?? []) {
+      const x = p.portStatusSnapshot;
+      if (x?.id) out.set(x.id, { kind: 'output-port', name: x.name ?? '', runStatus: x.runStatus ?? '' });
+    }
+    for (const c of g?.processGroupStatusSnapshots ?? []) walk(c.processGroupStatusSnapshot);
+  };
+  walk(aggregate);
+  return out;
+}
+
+/**
+ * Connessioni che attraversano le porte di un sottogruppo aperto: nel grafo sono un solo collegamento (`virtual`, con
+ * id "c1>c2>…"), sul flusso vero sono più code con delle porte in mezzo. Le code contano per "il percorso è vuoto?" e
+ * le porte vanno avviate (una porta d'ingresso ferma blocca tutto quello che deve entrare nel sottogruppo).
+ * Ritorna le code vere e, per ogni porta attraversata, il componente del percorso in cui si arriva.
+ */
+export function virtualPath(edges: Pick<HwEdge, 'id' | 'to' | 'virtual'>[], dest: Map<string, string>): { conns: string[]; ports: Map<string, string> } {
+  const conns: string[] = [];
+  const ports = new Map<string, string>();
+  for (const e of edges) {
+    if (!e.virtual) continue;
+    const ids = e.id.split('>');
+    conns.push(...ids);
+    for (const c of ids.slice(0, -1)) {
+      const d = dest.get(c);
+      if (d && e.to) ports.set(d, e.to);
+    }
+  }
+  return { conns, ports };
+}
+
 export async function runOriginal(
   api: NiFiApi,
   catalog: Catalog,
@@ -88,7 +128,15 @@ export async function runOriginal(
   const temp: { procs: string[]; conns: string[] } = { procs: [], conns: [] };
   const started: { kind: Kind; id: string; name: string }[] = [];
   const nodeIds = new Set(plan.nodes.map((n) => n.id));
-  const status = async () => parseStatus((await api.get(`/flow/process-groups/${plan.groupId}/status?recursive=true`)).processGroupStatus.aggregateSnapshot);
+  /** Porta attraversata (sottogruppo aperto) -> componente del percorso in cui si arriva. */
+  let portTo = new Map<string, string>();
+  /** Contatori per il resoconto per processor, dall'ultimo controllo. */
+  let lastStats: StatsSnapshot | undefined;
+  const status = async () => {
+    const agg = (await api.get(`/flow/process-groups/${plan.groupId}/status?recursive=true`)).processGroupStatus.aggregateSnapshot;
+    lastStats = statsSnapshotOf(agg);
+    return parseStatus(agg);
+  };
   try {
     // 1. tutto quello che è incluso nel percorso e fermo si avvia (la sorgente iniziale va con Run Once): processor,
     //    porte dei sottogruppi aperti e il contenuto dei sottogruppi chiusi. Alla fine torna fermo.
@@ -122,6 +170,23 @@ export async function runOriginal(
         for (const x of stoppedInside(agg)) {
           await setState(api, x.kind, x.id, 'RUNNING').catch((e: Error) => notes.push(`"${x.name}" (in "${n.name}") non avviato: ${e.message}`));
           started.push(x);
+        }
+      }
+    }
+    // Porte dei sottogruppi aperti: nel grafo non si vedono (i collegamenti le saltano), ma sul flusso vero ci sono.
+    {
+      const agg = (await api.get(`/flow/process-groups/${plan.groupId}/status?recursive=true`)).processGroupStatus.aggregateSnapshot;
+      const vp = virtualPath(plan.edges, parseStatus(agg).dest);
+      for (const c of vp.conns) pathConns.add(c);
+      portTo = vp.ports;
+      const ports = portsOf(agg);
+      for (const id of vp.ports.keys()) {
+        const p = ports.get(id);
+        if (!p) continue;
+        if (p.runStatus === 'Disabled') throw new Error(`La porta "${p.name}" è disabilitata: abilitala o escludi il sottogruppo dal percorso.`);
+        if (p.runStatus !== 'Running') {
+          await setState(api, p.kind, id, 'RUNNING');
+          started.push({ kind: p.kind, id, name: `porta "${p.name}"` });
         }
       }
     }
@@ -183,6 +248,9 @@ export async function runOriginal(
     let base = fin();
     if (base > 0) notes.push('Il traguardo aveva lavorato flowfile negli ultimi 5 minuti: se nel frattempo è arrivato altro traffico, il conteggio può includerlo.');
     const t1 = Date.now();
+    // Resoconto per processor: sul flusso vero i contatori hanno già il traffico degli ultimi 5 minuti, si parte da qui.
+    const stats = new StatsAcc(t1, (id) => (nodeIds.has(id) ? id : undefined));
+    stats.base(lastStats!);
     progress('Via…');
     let runs = 0;
     if (sourceStart) {
@@ -215,6 +283,7 @@ export async function runOriginal(
       await sleep(200);
       st = await status();
       const now = Date.now();
+      stats.step(lastStats!, now);
       maxGap = Math.max(maxGap, now - lastPoll);
       lastPoll = now;
       const step = arrivalsStep(arrived, base, fin());
@@ -225,7 +294,7 @@ export async function runOriginal(
       const threads = threadIds.reduce((n, id) => n + (st.procs.get(id)?.threads ?? 0), 0);
       progress(`⏱ ${durationText(now - t1)} · ${arrived} arrivati al traguardo, ${inside} ancora nel percorso…`);
       if (onLive) {
-        const c = liveCounts(st, (id) => (nodeIds.has(id) ? id : ownerOf.get(id)));
+        const c = liveCounts(st, (id) => (nodeIds.has(id) ? id : (ownerOf.get(id) ?? portTo.get(id))));
         onLive(liveView(plan.nodes, plan.edges, start.id, finish, c.queuedTo, c.active, arrived));
       }
       const sig = `${arrived}|${inside}|${threads}`;
@@ -238,13 +307,12 @@ export async function runOriginal(
         result.stop = arrived > 0 ? 'done' : 'idle';
         break;
       }
-      if (threads === 0 && now - idleSince > 4000) {
-        result.stop = 'idle';
-        break;
-      }
+      // Finché ci sono flowfile nel percorso si aspetta, anche con uno scheduling lento: niente "fermo da 4 s". Si ferma
+      // con "Ferma" o col tempo massimo, se impostato.
     }
-    for (const e of plan.edges.filter((x) => !x.virtual)) {
-      const q = st.queued.get(e.id) ?? 0;
+    for (const e of plan.edges) {
+      // Un collegamento attraverso le porte di un sottogruppo aperto sono più code vere: si sommano.
+      const q = e.id.split('>').reduce((n, id) => n + (st.queued.get(id) ?? 0), 0);
       if (q > 0) result.stuck.push({ label: `${plan.nodes.find((n) => n.id === e.from)?.name ?? e.from} → ${e.toName}`, count: q });
     }
     const labels = finish.map((id) => plan.nodes.find((n) => n.id === id)?.name ?? id);
@@ -272,6 +340,9 @@ export async function runOriginal(
     } catch {
       /* bollettini non leggibili: non fondamentali */
     }
+    result.procStats = stats.result(plan.nodes, result.bulletins);
+    if (result.procStats.some((s) => s.tasks > 0))
+      notes.push('Resoconto per processor sul flusso vero: se nello stesso momento è passato altro traffico, i numeri lo includono.');
   } catch (e) {
     result.error = (e as Error).message;
   } finally {

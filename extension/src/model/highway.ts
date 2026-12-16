@@ -7,6 +7,8 @@ import { shortType, type Bundle, type Position } from '../nifi/types.ts';
 
 // ---------------------------------------------------------------- grafo
 
+import type { ProcStat } from './highway-stats.ts';
+
 export interface HwNode {
   id: string;
   kind: SnapComponent['kind'];
@@ -502,6 +504,8 @@ export interface HwTest {
   minOut?: number;
   maxOut?: number;
   timeoutSec: number;
+  /** TEMPO: tempo massimo in secondi; se manca la misura va avanti finché il percorso non si svuota (o si ferma). */
+  timeLimitSec?: number;
   keep: boolean;
   expect: Expectations;
   sel?: FlowSel;
@@ -625,6 +629,8 @@ export interface RunResult {
   keptGroupId?: string;
   /** TEMPO: il cronometro dalla partenza al traguardo. */
   timing?: Timing;
+  /** Resoconto per processor: quanto ha lavorato, quanti flowfile, dove li ha mandati, errori. */
+  procStats?: ProcStat[];
 }
 
 // ---------------------------------------------------------------- cronometro (TEMPO)
