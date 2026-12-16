@@ -866,6 +866,7 @@ export const P7: [string, string][] = [
   ["in pausa", "paused"],
   ["eventi", "events"],
   ["script Groovy con Bulletin Level ≠ INFO (i log.info non compaiono)", "Groovy scripts with Bulletin Level ≠ INFO (log.info won't appear)"],
+  ["{0} script Groovy con Bulletin Level ≠ INFO (log.info non compaiono)", "{0} Groovy scripts with Bulletin Level ≠ INFO (log.info won't appear)"],
   ["Impostazione…", "Setting…"],
   ["Imposta tutti a INFO", "Set all to INFO"],
   ["Nascondi elenco", "Hide list"],

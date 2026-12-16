@@ -85,6 +85,7 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
   const [scriptsExpanded, setScriptsExpanded] = useState(false);
   const [scriptsDismissed, setScriptsDismissed] = useState(false);
   const [scriptBusy, setScriptBusy] = useState<string | null>(null);
+  const [scriptError, setScriptError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -138,18 +139,18 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
   }, [bulletinsOnly, text, mode, compFilter, compact]);
 
   const visible = useMemo(() => {
-    const kind = mode === 'bulletin' ? 'bulletin' : mode === 'provenance' ? 'provenance' : 'all';
+    const kind =
+      mode === 'bulletin' || mode === 'alerts' ? 'bulletin' : mode === 'provenance' ? 'provenance' : 'all';
     const levels = mode === 'alerts' ? (['ERROR', 'WARN'] as const) : undefined;
-    const base = filterLogEntries(scoped, {
+    return filterLogEntries(scoped, {
       text,
       kind,
       levels: levels ? [...levels] : undefined,
       flowFileUuid: uuidFilter,
       includeLineage,
       componentId: compFilter?.id,
-      hideAutoDrop: mode === 'alerts' ? false : hideAutoDrop,
+      hideAutoDrop,
     });
-    return mode === 'alerts' ? base.filter((e) => e.kind === 'bulletin' || e.eventType === 'DROP') : base;
   }, [scoped, text, mode, uuidFilter, includeLineage, compFilter, hideAutoDrop]);
 
   const rows: CompactLogRow[] = useMemo(
@@ -157,11 +158,14 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
     [visible, compact],
   );
 
+  const activeRows = log.mode === 'progress' ? progressBulletins : rows;
+  const lastRowKey = activeRows[activeRows.length - 1]?.entry.key ?? '';
+
   useEffect(() => {
     if (autoScroll && listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
-  }, [rows.length, progressBulletins.length, autoScroll]);
+  }, [lastRowKey, activeRows.length, autoScroll]);
 
   useEffect(() => {
     if (!selected || selected.kind !== 'provenance') {
@@ -193,14 +197,15 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
 
   const fixAllScripts = async () => {
     setScriptBusy('all');
+    setScriptError(null);
     try {
       for (const p of log.quietScripts) await enableScriptBulletinInfo(api, p.id);
+    } catch (e) {
+      setScriptError((e as Error).message);
     } finally {
       setScriptBusy(null);
     }
   };
-
-  const activeRows = log.mode === 'progress' ? progressBulletins : rows;
 
   return (
     <>
@@ -295,13 +300,12 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
       </div>
 
       <div class="dlg-body ll-body">
-        {log.error && <div class="err-banner">{log.error}</div>}
+        {(log.error || scriptError) && <div class="err-banner">{scriptError ?? log.error}</div>}
         {log.quietScripts.length > 0 && !scriptsDismissed && (
           <div class="warn-banner ll-script-warn">
             <div class="ll-script-bar">
               <span>
-                <span data-no-tr>{log.quietScripts.length}</span> script Groovy con Bulletin Level ≠ INFO (i{' '}
-                <code>log.info</code> non compaiono)
+                {log.quietScripts.length} script Groovy con Bulletin Level ≠ INFO (log.info non compaiono)
               </span>
               <div class="ll-script-actions">
                 <button
@@ -328,8 +332,11 @@ export function LiveLogDialog({ api, adapter, info, onMinimize, onClose }: Props
                     disabled={!!scriptBusy}
                     onClick={async () => {
                       setScriptBusy(p.id);
+                      setScriptError(null);
                       try {
                         await enableScriptBulletinInfo(api, p.id);
+                      } catch (e) {
+                        setScriptError((e as Error).message);
                       } finally {
                         setScriptBusy(null);
                       }
