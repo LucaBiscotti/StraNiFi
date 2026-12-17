@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyReplace, compileQuery, findInProperties, highlight, previewReplace } from '../src/model/replace.ts';
+import { applyReplace, compileQuery, contextIdsInScope, findInProperties, groupsInScope, highlight, previewReplace } from '../src/model/replace.ts';
 import { proc, service, snap } from './helpers/nifi-flow.ts';
 
 const sub = snap('g2', 'Scrittura', {
@@ -79,4 +79,77 @@ test('applyReplace scrive su NiFi solo il necessario', async () => {
   );
   assert.deepEqual(res.failed, []);
   assert.deepEqual(progress, [1, 2]);
+});
+
+const q0 = { text: 'db-old.local', regex: false, caseSensitive: false };
+
+test('groupsInScope: un gruppo escluso porta via anche i suoi sottogruppi', () => {
+  assert.deepEqual([...groupsInScope(root)].sort(), ['g1', 'g2'], 'senza esclusi ci sono tutti');
+  assert.deepEqual([...groupsInScope(root, ['g2'])], ['g1'], 'escluso il sottogruppo');
+  assert.deepEqual([...groupsInScope(root, ['g1'])], [], 'escluso il gruppo di partenza non resta niente');
+});
+
+test('findInProperties: gruppi esclusi, processor scelti e tipi', () => {
+  const noSub = findInProperties(root, services, q0, { excludedGroups: ['g2'] });
+  assert.deepEqual(noSub.matches.map((m) => m.name), ['Chiama API', 'Pool'], 'il sottogruppo escluso non compare, né i suoi servizi');
+  const onlyP3 = findInProperties(root, services, q0, { processors: ['p3'], kinds: { service: false } });
+  assert.deepEqual(onlyP3.matches.map((m) => m.name), ['Scrivi DB'], 'solo il processor scelto');
+  const onlySvc = findInProperties(root, services, q0, { kinds: { processor: false } });
+  assert.deepEqual(onlySvc.matches.map((m) => m.kind), ['service', 'service'], 'solo i servizi');
+});
+
+test('findInProperties: parametri (senza sensibili) e variabili dei gruppi inclusi', () => {
+  const contexts = [{ id: 'ctx', name: 'Ordini', params: [{ name: 'db.host', value: 'db-old.local', sensitive: false }, { name: 'db.pwd', value: null, sensitive: true }] }];
+  const variables = [
+    { name: 'host', value: 'db-old.local', groupId: 'g2' },
+    { name: 'host', value: 'db-old.local', groupId: 'g2' },
+    { name: 'su', value: 'db-old.local', groupId: 'fuori' },
+  ];
+  const r = findInProperties(root, services, q0, { kinds: { processor: false, service: false, parameter: true, variable: true } }, { contexts, variables });
+  assert.deepEqual(
+    r.matches.map((m) => [m.kind, m.componentId, m.key, m.where]),
+    [
+      ['variable', 'g2', 'host', 'Ordini / Scrittura'],
+      ['parameter', 'ctx', 'db.host', 'parameter context «Ordini»'],
+    ],
+    'un parametro e una variabile sola (niente doppioni, niente gruppi superiori)',
+  );
+  assert.equal(r.sensitiveSkipped, 1, 'il parametro sensibile non si controlla');
+  const off = findInProperties(root, services, q0, { kinds: { processor: false, service: false } }, { contexts, variables });
+  assert.equal(off.matches.length, 0, 'parametri e variabili solo se chiesti');
+});
+
+test('contextIdsInScope: contesti dei gruppi inclusi', () => {
+  const withCtx = snap('g1', 'Ordini', { processGroups: [{ id: 'g2', component: { id: 'g2', name: 'Scrittura', parameterContext: { id: 'c2', component: { name: 'C2' } } }, position: { x: 0, y: 0 } }] }, [sub]);
+  assert.deepEqual(contextIdsInScope(withCtx, groupsInScope(withCtx), 'c1').sort(), ['c1', 'c2'], 'quello di partenza e quello del sottogruppo');
+  assert.deepEqual(contextIdsInScope(withCtx, groupsInScope(withCtx, ['g2']), 'c1'), ['c1'], 'il sottogruppo escluso non porta il suo contesto');
+});
+
+test('applyReplace: parametri e variabili con le richieste di aggiornamento di NiFi', async () => {
+  const contexts = [{ id: 'ctx', name: 'Ordini', params: [{ name: 'db.host', value: 'db-old.local', sensitive: false }] }];
+  const variables = [{ name: 'host', value: 'db-old.local', groupId: 'g2' }, { name: 'port', value: 'db-old.local', groupId: 'g2' }];
+  const r = findInProperties(root, [], q0, { kinds: { processor: false, parameter: true, variable: true } }, { contexts, variables });
+  const posts: [string, any][] = [];
+  const api = {
+    clientId: 'c',
+    get: async (p: string) =>
+      p === '/parameter-contexts/ctx'
+        ? { revision: { version: 2 }, component: { parameters: [{ parameter: { name: 'db.host', value: 'db-old.local', sensitive: false, description: 'host' } }] } }
+        : p === '/process-groups/g2/variable-registry'
+          ? { processGroupRevision: { version: 1 }, variableRegistry: { variables: [{ variable: { name: 'host', value: 'db-old.local', processGroupId: 'g2' } }, { variable: { name: 'port', value: 'cambiata', processGroupId: 'g2' } }] } }
+          : { request: { complete: true, requestId: 'r' } },
+    post: async (p: string, body: any) => {
+      posts.push([p, body]);
+      return { request: { complete: true, requestId: 'r' } };
+    },
+    put: async () => {},
+    delete: async () => {},
+  } as any;
+  const res = await applyReplace(api, previewReplace(r.matches, q0, 'db-new.local'));
+  assert.equal(res.done, 2, 'un parametro e una variabile');
+  assert.deepEqual(res.skipped.map((x) => x.reason), ['cambiata su NiFi dopo la ricerca: cerca di nuovo'], 'la variabile cambiata si salta');
+  const param = posts.find(([p]) => p === '/parameter-contexts/ctx/update-requests')![1];
+  assert.deepEqual(param.component.parameters, [{ parameter: { name: 'db.host', value: 'db-new.local', sensitive: false, description: 'host' } }], 'nuovo valore, descrizione tenuta');
+  const vars = posts.find(([p]) => p === '/process-groups/g2/variable-registry/update-requests')![1];
+  assert.deepEqual(vars.variableRegistry.variables, [{ variable: { name: 'host', value: 'db-new.local' } }], 'solo la variabile non cambiata');
 });

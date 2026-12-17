@@ -229,7 +229,10 @@ senza toccare NiFi.
 ### 1.6 Life: property e scheduling
 
 Life mostra un processor alla volta (si sceglie dalla mappa a sinistra, dall'elenco, con **Ctrl+F**, o da
-**Configura in Life →** in Structure). Anche i **process group** si aprono in Life (elenco "Process group", mappa,
+**Configura in Life →** in Structure). Nell'elenco **Ctrl+clic** (o **Maiusc+clic** per un intervallo) ne sceglie
+più d'uno: lo **Scheduling** cambia su tutti i processor scelti e, se sono dello stesso tipo, anche **Tutte le
+property** (i valori mostrati sono quelli del processor aperto). Nome, editor dedicati e strumenti restano del solo
+processor aperto. **Solo questo** toglie la selezione multipla. Anche i **process group** si aprono in Life (elenco "Process group", mappa,
 oppure **Impostazioni del gruppo in Life →** in Structure): nome, parameter context (scelto tra quelli che si
 possono leggere, o "Nessuno"), FlowFile concurrency e outbound policy, motore di esecuzione e impostazioni stateless
 (dalla 2.x), valori predefiniti delle code nuove (scadenza, soglie di back pressure), suffisso del file di log e
@@ -377,6 +380,11 @@ verticale):
   si leggono né si toccano (il numero è nel riepilogo); i processor in esecuzione e i servizi attivi sono segnalati e
   restano fuori, perché NiFi non permette di modificarli: fermali e cerca di nuovo. Se una property è cambiata su
   NiFi dopo la ricerca non viene sovrascritta. Con la regex, `$1`, `$2`… nel testo nuovo sono i gruppi.
+  **Dove cercare** restringe la ricerca: *cosa* (processor, controller service, **parametri** dei parameter context
+  usati dai gruppi inclusi, **variabili** della 1.x), i *process group* (togliendo la spunta a un gruppo si esclude
+  anche quello che contiene) e *solo questi processor* (filtrabili per nome o tipo; nessuno scelto = tutti). Parametri
+  e variabili si aggiornano con la richiesta di NiFi, che ferma e riavvia da sé i componenti che li usano; quelli
+  sensibili non si leggono né si toccano, le variabili dei gruppi superiori restano fuori.
 - **Confronta**: due process group, o due parameter context. Per i **process group** ognuno dei due lati può essere
   il gruppo aperto, quello selezionato sul canvas, uno **salvato** prima (**Salva A per dopo**: resta nel browser e
   si vede anche aprendo un altro NiFi, per esempio DEV e poi PROD) o un JSON (il "Download flow definition" di NiFi,
@@ -556,6 +564,12 @@ In **Ingresso**, **Quanti flowfile far passare**:
 l'avanzamento, **Apri** per tornare alla finestra e **Ferma** per interromperlo. Quando il test finisce, il riquadro
 dice com'è andato e **Vedi i risultati** riapre la finestra sui risultati. Ricaricare o lasciare la pagina di NiFi
 invece interrompe il test: mentre un test gira il browser chiede conferma prima di uscire.
+
+Il test resta legato al process group da cui è partito, ma si può guardarlo da qualunque altro: aprendo Autostrade in
+un altro gruppo (per esempio un figlio) un avviso dice "Ultimo test nel process group «…»" (o "Test in corso") con
+**Vedi i risultati** / **Vedi l'avanzamento**. I risultati completi, resoconto in Markdown compreso, si aprono lì;
+**← Torna a questo process group** riporta ai test del gruppo aperto. Da un altro gruppo "→ esempio" non c'è, perché
+l'esempio andrebbe nel test sbagliato.
 
 **Processor eseguiti.** A fine test una tabella fa il resoconto di ogni processor del tratto:
 - **Lavoro**: il tempo totale passato a lavorare (la somma dei task) e il tempo medio di un task. La barra lo confronta

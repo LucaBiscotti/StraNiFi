@@ -244,7 +244,10 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
   const [tab, setTab] = useState<Tab>(back ? 'results' : 'input');
   const [leftovers, setLeftovers] = useState<{ id: string; name: string }[]>([]);
   // Avanzamento e risultati stanno in run-store: chiudendo la finestra il test continua.
-  const { running, results, suite, live, liveKey } = useHwRun(true);
+  const { running, results, suite, live, liveKey, last } = useHwRun(true);
+  // L'ultimo test è partito da un altro process group: si può guardarlo da qui. Riaprendo per il test in corso
+  // (o appena finito) lo si mostra subito.
+  const [foreignOpen, setForeignOpen] = useState(!!back);
   const setRunning = (m: string | null) => setHwRun({ running: m });
   const setResults = (fn: (r: Record<string, RunResult>) => Record<string, RunResult>) => setHwRun({ results: fn(hwRun().results) });
   const setSuite = (rows: SuiteRow[]) => setHwRun({ suite: rows });
@@ -367,12 +370,14 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     cancel.current = { cancelled: false };
     setRunning('Avvio…');
     setTab('results');
-    setHwRun({ live: undefined, liveKey: k });
+    const title = start ? [...start.path, start.name].join(' / ') : graph.name || 'test';
+    const base = { key: k, groupId: graph.groupId, groupName: graph.name || 'NiFi Flow', title, test, start, flow: pathMode };
+    setHwRun({ live: undefined, liveKey: k, last: base });
     const onLive = plan.finish ? (v: LiveView) => setHwRun({ live: v, liveKey: k }) : undefined;
     const res = plan.original
       ? await runOriginal(api, catalog, plan, setRunning, cancel.current, onLive)
       : await runHighway(api, catalog, plan, setRunning, cancel.current, onLive);
-    setHwRun({ live: undefined });
+    setHwRun({ live: undefined, last: { ...base, result: res } });
     setResults((r) => ({ ...r, [k]: res }));
     await updateSavedTest(k, (t) => {
       t.lastRun = Date.now();
@@ -446,6 +451,8 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
     setTab(m === 'flow' || m === 'time' ? 'path' : 'input');
   };
   const suiteEntries = graph ? suiteOf(graph, tests) : [];
+  const foreign = graph && last && last.groupId !== graph.groupId && (last.result || running) ? last : undefined;
+  const showForeign = !!foreign && foreignOpen;
 
   return (
     <>
@@ -474,7 +481,34 @@ export function HighwayDialog({ api, adapter, info, onClose }: { api: NiFiApi; a
             </button>
           </div>
         )}
-        {loadError ? (
+        {foreign && !showForeign && (
+          <div class="banner">
+            <span class="grow">
+              {foreign.result ? `Ultimo test nel process group «${foreign.groupName}»: ${foreign.title}` : `Test in corso nel process group «${foreign.groupName}»: ${foreign.title}`}
+            </span>
+            <button class="btn small" onClick={() => setForeignOpen(true)}>
+              {foreign.result ? 'Vedi i risultati' : "Vedi l'avanzamento"}
+            </button>
+          </div>
+        )}
+        {showForeign ? (
+          <div class="hw-foreign">
+            <div class="row hw-foreign-head">
+              <span class="grow">
+                <b data-no-tr>{foreign.title}</b>{' '}
+                <span class="muted" data-no-tr>{`· process group «${foreign.groupName}»`}</span>
+              </span>
+              <button class="btn small" onClick={() => setForeignOpen(false)}>
+                ← Torna a questo process group
+              </button>
+            </div>
+            {!foreign.result ? (
+              live && liveKey === foreign.key ? <LivePanel v={live} /> : <div class="placeholder">{running || 'Test in corso…'}</div>
+            ) : (
+              <Results result={foreign.result} test={foreign.test} start={foreign.start} catalog={catalog} flow={foreign.flow} onRemoveKept={(id) => removeGroups([id])} />
+            )}
+          </div>
+        ) : loadError ? (
           <div class="placeholder">
             <div class="error">Non riesco a leggere il flusso da NiFi: {loadError}</div>
             <button class="btn" onClick={load}>

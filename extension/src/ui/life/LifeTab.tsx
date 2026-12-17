@@ -1,5 +1,6 @@
 // Life: un processor alla volta (PREV / NEXT), con property, scheduling ed editor dedicati;
-// oppure un process group, con le sue impostazioni.
+// oppure un process group, con le sue impostazioni. Con Ctrl+clic (o Maiusc+clic) nell'elenco se ne scelgono più
+// d'uno: lo scheduling e, se sono dello stesso tipo, le property cambiano su tutti insieme.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { UiAdapter } from '../../adapters/adapter.ts';
@@ -93,6 +94,21 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
   const [remote, setRemote] = useState<Remote | null>(null);
   // Ultimo campo di testo usato: lì il riquadro dell'Expression Language inserisce le funzioni.
   const lastField = useRef<TextField | undefined>(undefined);
+  // Selezione multipla: gli altri processor scelti oltre a quello aperto (che resta il primo).
+  const [multi, setMulti] = useState<string[]>([]);
+  useEffect(() => setMulti([]), [focus]);
+  const pick = (e: MouseEvent, uid: string, i: number) => {
+    if (node && (e.ctrlKey || e.metaKey)) {
+      if (uid !== node.uid) setMulti((m) => (m.includes(uid) ? m.filter((x) => x !== uid) : [...m, uid]));
+      return;
+    }
+    if (node && e.shiftKey) {
+      const [a, b] = idx < i ? [idx, i] : [i, idx];
+      setMulti(procs.slice(a, b + 1).map((p) => p.uid).filter((u) => u !== node.uid));
+      return;
+    }
+    setFocus(uid);
+  };
 
   // Al cambio di processor: scheda di partenza e, se esiste su NiFi, stato attuale (property, errori di validazione).
   useEffect(() => {
@@ -213,10 +229,13 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
   const homeName = (newHome ? draft.name : (draft.home?.name ?? draft.target?.name)) || 'Gruppo del flusso';
   const lists = (current: string) => (
     <>
-      <h3>Processor</h3>
+      <h3 title="Ctrl+clic per sceglierne più di uno, Maiusc+clic per un intervallo">Processor</h3>
+      {current !== HOME && !groups.some((g) => g.uid === current) && procs.length > 1 && (
+        <div class="muted life-multi-hint">Ctrl+clic: più processor insieme</div>
+      )}
       <ul class="proc-list">
         {procs.map((p, i) => (
-          <li key={p.uid} class={p.uid === current ? 'on' : ''} onClick={() => setFocus(p.uid)}>
+          <li key={p.uid} class={p.uid === current ? 'on' : multi.includes(p.uid) ? 'multi' : ''} onClick={(e) => pick(e, p.uid, i)}>
             <span class="n">{i + 1}</span>
             <span class="grow">
               {p.name}
@@ -356,6 +375,17 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
       if (n?.kind === 'processor') fn(n);
     });
   const go = (delta: number) => setFocus(procs[(idx + delta + procs.length) % procs.length].uid);
+  // Selezione multipla: le modifiche di scheduling valgono per tutti, quelle delle property solo se il tipo è lo stesso.
+  const selected = [node, ...procs.filter((p) => p.uid !== node.uid && multi.includes(p.uid))];
+  const sameType = selected.every((p) => p.ref.type === node.ref.type);
+  const editAll: EditNode = (fn) =>
+    update((d) => {
+      for (const p of selected) {
+        const n = findNode(d, p.uid)?.node;
+        if (n?.kind === 'processor') fn(n);
+      }
+    });
+  const editProps = sameType ? editAll : edit;
   const scope = nodeScopes(draft).get(node.uid) ?? '';
   const scopeName = scope ? (findNode(draft, scope)?.node.name ?? '') : draft.target?.name || draft.name;
   const bound = !!draft.bindings[node.uid];
@@ -390,6 +420,22 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
             </button>
           </div>
           {def?.description && <div class="desc life-desc">{def.description}</div>}
+          {selected.length > 1 && (
+            <div class="banner life-multi">
+              <span class="grow">
+                {sameType
+                  ? `Selezione multipla: ${selected.length} processor. "Tutte le property" e "Scheduling" cambiano su tutti; i valori mostrati sono di "${node.name}".`
+                  : `Selezione multipla: ${selected.length} processor di tipi diversi. "Scheduling" cambia su tutti, le property solo su "${node.name}".`}
+                <span class="muted" data-no-tr>
+                  {' '}
+                  {selected.map((p) => p.name).join(', ')}
+                </span>
+              </span>
+              <button class="btn small" onClick={() => setMulti([])}>
+                Solo questo
+              </button>
+            </div>
+          )}
           <div class="tabs">
             {special && def && (
               <button class={tab === 'special' ? 'on' : ''} onClick={() => setTab('special')}>
@@ -437,12 +483,12 @@ export function LifeTab({ draft, plan, update, catalog, api, adapter, info, focu
                 <XPathEditor node={node} def={def} edit={edit} />
               )
             ) : tab === 'sched' ? (
-              <SchedulingForm node={node} def={def} edit={edit} />
+              <SchedulingForm node={node} def={def} edit={selected.length > 1 ? editAll : edit} />
             ) : (
               <PropertyForm
                 node={node}
                 def={def}
-                edit={edit}
+                edit={editProps}
                 dynamicElsewhere={special && def && special !== 'jolt' ? SPECIAL_LABEL[special] : undefined}
                 renderService={(d) => <ServiceSlotField node={node} desc={d} ctx={svcCtx} />}
               />

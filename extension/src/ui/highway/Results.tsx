@@ -95,7 +95,7 @@ function TimingPanel({ t, stop, keepSchedule, original }: { t: Timing; stop: Run
 
 const mark = (ok: boolean | null) => (ok === true ? '✓' : ok === false ? '✗' : '–');
 
-function FlowFileCard({ ff, n, test, samples, onUseAsSample }: { ff: CapturedFlowFile; n: number; test: HwTest; samples: Sample[]; onUseAsSample: (s: Sample) => void }) {
+function FlowFileCard({ ff, n, test, samples, onUseAsSample }: { ff: CapturedFlowFile; n: number; test: HwTest; samples: Sample[]; onUseAsSample?: (s: Sample) => void }) {
   const [all, setAll] = useState(false);
   const [full, setFull] = useState(false);
   const diff = attrDiff(ff.attributes, samples);
@@ -112,7 +112,7 @@ function FlowFileCard({ ff, n, test, samples, onUseAsSample }: { ff: CapturedFlo
         <span class="muted grow">
           {ff.size} byte{from ? ` · dall'esempio ${from}` : ''}
         </span>
-        <button
+        {onUseAsSample && <button
           class="btn small"
           title="Usa questo flowfile come esempio in ingresso"
           disabled={ff.content === undefined && ff.base64 === undefined}
@@ -128,7 +128,7 @@ function FlowFileCard({ ff, n, test, samples, onUseAsSample }: { ff: CapturedFlo
           }
         >
           → esempio
-        </button>
+        </button>}
       </div>
       {hl.length > 0 && (
         <table class="attrs hl">
@@ -209,7 +209,7 @@ function FlowFileCard({ ff, n, test, samples, onUseAsSample }: { ff: CapturedFlo
   );
 }
 
-function ExitBlock({ ex, test, samples, onUseAsSample }: { ex: ExitResult; test: HwTest; samples: Sample[]; onUseAsSample: (s: Sample) => void }) {
+function ExitBlock({ ex, test, samples, onUseAsSample }: { ex: ExitResult; test: HwTest; samples: Sample[]; onUseAsSample?: (s: Sample) => void }) {
   const [open, setOpen] = useState(ex.count > 0);
   const want = test.expect.counts[ex.key];
   return (
@@ -291,7 +291,8 @@ function AiDebug({ start, catalog, test, result, outcomes, flow }: {
 export function Results({ result, test, onUseAsSample, onRemoveKept, start, catalog, flow }: {
   result?: RunResult;
   test: HwTest;
-  onUseAsSample: (s: Sample) => void;
+  /** Assente per un test di un altro process group: il flowfile non si può usare come esempio qui. */
+  onUseAsSample?: (s: Sample) => void;
   onRemoveKept: (id: string) => void;
   /** Processor provato (o primo del tratto): per il pacchetto da dare all'AI. */
   start?: HwNode;

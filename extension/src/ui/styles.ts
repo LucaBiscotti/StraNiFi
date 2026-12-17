@@ -503,6 +503,15 @@ select.missing { border-color: #e2a39b; background: #fff7f6; }
 .live { display: flex; flex-direction: column; gap: 10px; }
 .proc-stats { margin: 12px 0; overflow-x: auto; }
 .hw-report { margin: 10px 0; }
+.proc-list li.multi { background: color-mix(in srgb, var(--teal) 14%, transparent); }
+.life-multi { margin: 6px 0; }
+.life-multi-hint { font-size: 11px; margin: -4px 0 4px; }
+.repl-scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; padding: 10px; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; }
+.repl-scope-list { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.repl-scope-list .check { margin: 0; gap: 6px; }
+.repl-tree { margin: 0; }
+.hw-foreign { flex: 1; min-height: 0; overflow: auto; padding: 4px 2px; }
+.hw-foreign-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .hw-report .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hw-report-busy { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .hw-report .error-text { color: var(--danger, #c0392b); }

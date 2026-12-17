@@ -89,6 +89,10 @@
   - [x] Highway TEMPO: tempo massimo facoltativo; porte dei sottogruppi aperti avviate e contate sui processor originali
   - [x] Resoconto per processor a fine test (Autostrade) e per i processor evidenziati (Live Log)
   - [x] Highway: resoconto del test in Markdown (scarica, copia, salva nel browser e riscarica)
+  - [x] Highway: l'ultimo test (in corso o finito) si vede anche aprendo Autostrade da un altro process group
+  - [x] Cerca e sostituisci: "Dove cercare" (gruppi inclusi/esclusi, solo alcuni processor, parametri, variabili)
+  - [x] Life: selezione multipla (Ctrl/Maiusc+clic), scheduling e property dello stesso tipo su tutti insieme
+  - [ ] Annulla (Ctrl+Z) delle modifiche alla bozza
   - [x] Highway: property del singolo processor modificabili per il test (e salvabili nel processor)
   - [x] Highway: in cima alla lista gli ultimi n processor provati (n nelle impostazioni)
   - [x] Firefox (Manifest V3 con `browser_specific_settings`, `npm run test:firefox`)

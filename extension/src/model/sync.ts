@@ -885,7 +885,7 @@ export async function prepareSync(api: NiFiApi, draft: StructureDraft, plan: Pla
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Variable registry (NiFi 1.x): l'aggiornamento è asincrono, ferma e riavvia chi usa le variabili. */
-async function updateVariables(api: NiFiApi, groupId: string, vars: { name: string; value: string | null }[]) {
+export async function updateVariables(api: NiFiApi, groupId: string, vars: { name: string; value: string | null }[]) {
   const base = `/process-groups/${groupId}/variable-registry`;
   const cur = await api.get(base);
   let req = (

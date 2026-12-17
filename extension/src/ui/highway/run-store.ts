@@ -3,10 +3,24 @@
 // finché un test gira, il browser chiede conferma prima di uscire.
 
 import { useEffect, useState } from 'preact/hooks';
-import type { HwTest, LiveView, RunResult } from '../../model/highway.ts';
+import type { HwNode, HwTest, LiveView, RunResult } from '../../model/highway.ts';
 import type { Cancel } from '../../model/highway-run.ts';
 import { loadHighwayTests, saveHighwayTests } from '../../storage.ts';
 import type { SuiteRow } from './Suite.tsx';
+
+/** L'ultimo test lanciato, con il process group in cui è partito: si vede anche aprendo Autostrade da un altro gruppo. */
+export interface LastRun {
+  key: string;
+  groupId: string;
+  groupName: string;
+  /** Processor o tratto provato. */
+  title: string;
+  test: HwTest;
+  start?: HwNode;
+  flow?: boolean;
+  /** Assente finché il test gira. */
+  result?: RunResult;
+}
 
 export interface HwRunState {
   /** Testo di avanzamento; null se non gira niente. */
@@ -19,6 +33,7 @@ export interface HwRunState {
   liveKey?: string;
   /** Un test è finito mentre la finestra era chiusa: da segnalare finché non la si riapre. */
   doneUnseen?: { ok: boolean; text: string };
+  last?: LastRun;
 }
 
 let state: HwRunState = { running: null, cancel: { cancelled: false }, results: {}, suite: [] };
