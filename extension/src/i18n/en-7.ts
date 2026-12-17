@@ -961,10 +961,12 @@ export const P7: [string, string][] = [
   ["Scarica il resoconto del test come file Markdown", "Download the test report as a Markdown file"],
   ["Copia Markdown", "Copy Markdown"],
   ["Markdown copiato.", "Markdown copied."],
-  ["Copia non riuscita.", "Copy failed."],
   ["Salva", "Save"],
   ["Salvato", "Saved"],
   ["Lo tiene nel browser, per riscaricarlo più tardi", "Keeps it in the browser, to download it again later"],
   ["Resoconto salvato.", "Report saved."],
   ["Resoconti salvati ({0})", "Saved reports ({0})"],
+  ["Creo il resoconto…", "Creating the report…"],
+  ["Resoconto scaricato.", "Report downloaded."],
+  ["Resoconto non creato: {0}", "Report not created: {0}"],
 ];

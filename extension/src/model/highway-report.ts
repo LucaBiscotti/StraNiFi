@@ -98,7 +98,7 @@ export function reportMarkdown(result: RunResult, test: HwTest, info: ReportInfo
         ['Processor', 'Lavoro', 'A task', 'Attivo', 'Task', 'Entrati', 'Usciti', 'Dati ↓', 'Dati ↑', 'Dove li ha mandati', 'Errori'],
         stats.map((s) => {
           const name = s.name + (slow?.id === s.id ? ' (più lento)' : '');
-          const routes = s.routes.map((r) => `${r.name}: ${r.count}${r.bad ? ' ⚠' : ''}`).join(', ') || '—';
+          const routes = (s.routes ?? []).map((r) => `${r.name}: ${r.count}${r.bad ? ' ⚠' : ''}`).join(', ') || '—';
           const errs = s.errors || s.warnings ? `${s.errors} errori, ${s.warnings} avvisi` : '0';
           if (s.tasks === 0 && s.in === 0 && s.out === 0) return [name, 'non eseguito', '', '', '', '', '', '', '', routes, errs];
           return [
@@ -117,10 +117,10 @@ export function reportMarkdown(result: RunResult, test: HwTest, info: ReportInfo
         }),
       ),
     );
-    const msgs = stats.filter((s) => s.messages.length);
+    const msgs = stats.filter((s) => s.messages?.length);
     if (msgs.length) {
       out.push('');
-      for (const s of msgs) for (const m of s.messages) out.push(`- **${s.name}:** ${m.replace(/\r?\n/g, ' ')}`);
+      for (const s of msgs) for (const m of s.messages) out.push(`- **${s.name}:** ${String(m ?? '').replace(/\r?\n/g, ' ')}`);
     }
   }
 
@@ -131,9 +131,9 @@ export function reportMarkdown(result: RunResult, test: HwTest, info: ReportInfo
         ['Uscita', 'Verso', 'Flowfile', 'Dati catturati'],
         result.exits.map((e) => [
           e.label,
-          e.terminated ? '(terminata)' : e.to.join(', ') || '—',
+          e.terminated ? '(terminata)' : (e.to ?? []).join(', ') || '—',
           e.count,
-          e.flowfiles.length ? sizeText(e.flowfiles.reduce((n, f) => n + f.size, 0)) : '—',
+          e.flowfiles?.length ? sizeText(e.flowfiles.reduce((n, f) => n + (f.size || 0), 0)) : '—',
         ]),
       ),
     );
@@ -142,7 +142,7 @@ export function reportMarkdown(result: RunResult, test: HwTest, info: ReportInfo
   const msgs = result.bulletins.filter((b) => b.level === 'ERROR' || b.level === 'WARNING');
   if (msgs.length) {
     out.push('', '## Messaggi dei processor', '');
-    for (const b of msgs) out.push(`- **${b.level}** ${b.source}: ${b.message.replace(/\r?\n/g, ' ')}`);
+    for (const b of msgs) out.push(`- **${b.level}** ${b.source}: ${String(b.message ?? '').replace(/\r?\n/g, ' ')}`);
   }
 
   if (result.stuck.length) {

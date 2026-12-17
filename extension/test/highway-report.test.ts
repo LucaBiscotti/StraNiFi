@@ -85,3 +85,12 @@ test('nome del file: solo caratteri sicuri e data', () => {
   assert.equal(reportFileName('Città / Leggi file!', at), 'stranifi-test-citta-leggi-file-2026-01-02_03-04-05.md', 'nome pulito');
   assert.equal(reportFileName('///', at), 'stranifi-test-test-2026-01-02_03-04-05.md', 'senza lettere usa "test"');
 });
+
+test('resoconto: dati incompleti non lo fanno fallire', () => {
+  const r = result({
+    bulletins: [{ level: 'WARNING', source: 'X', message: undefined as any }],
+    exits: [{ key: 'k', label: 'k', to: undefined as any, terminated: false, count: 1, flowfiles: undefined as any }],
+    procStats: [{ id: 'A', name: 'A', in: 1, out: 1, bytesIn: 0, bytesOut: 0, tasks: 1, workMs: 1, maxThreads: 1, routes: undefined as any, errors: 0, warnings: 0, messages: undefined as any }],
+  });
+  assert.doesNotThrow(() => reportMarkdown(r, hwTest(), { title: 'X', at: 0 }), 'campi mancanti non devono rompere il resoconto');
+});

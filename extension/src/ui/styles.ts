@@ -504,6 +504,8 @@ select.missing { border-color: #e2a39b; background: #fff7f6; }
 .proc-stats { margin: 12px 0; overflow-x: auto; }
 .hw-report { margin: 10px 0; }
 .hw-report .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hw-report-busy { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.hw-report .error-text { color: var(--danger, #c0392b); }
 .hw-report-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
 .hw-report-list li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
 .hw-report-list li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
