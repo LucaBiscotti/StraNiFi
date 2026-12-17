@@ -92,7 +92,7 @@
   - [x] Highway: l'ultimo test (in corso o finito) si vede anche aprendo Autostrade da un altro process group
   - [x] Cerca e sostituisci: "Dove cercare" (gruppi inclusi/esclusi, solo alcuni processor, parametri, variabili)
   - [x] Life: selezione multipla (Ctrl/Maiusc+clic), scheduling e property dello stesso tipo su tutti insieme
-  - [ ] Annulla (Ctrl+Z) delle modifiche alla bozza
+  - [x] Structure: più nodi selezionati, relationship in comune (gestore, termina, regola…) ed eliminazione insieme
   - [x] Highway: property del singolo processor modificabili per il test (e salvabili nel processor)
   - [x] Highway: in cima alla lista gli ultimi n processor provati (n nelle impostazioni)
   - [x] Firefox (Manifest V3 con `browser_specific_settings`, `npm run test:firefox`)

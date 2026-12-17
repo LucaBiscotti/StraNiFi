@@ -4,6 +4,7 @@ import { Fragment } from 'preact';
 import { useState } from 'preact/hooks';
 import type { Catalog } from '../../nifi/catalog.ts';
 import { sinkUsers } from '../../model/handlers.ts';
+import { setRelOnAll, sharedRels } from '../../model/multi-edit.ts';
 import { GROUPING_LABEL, SinkEditor, sinkSummary } from './SinkEditor.tsx';
 import { shortType } from '../../nifi/types.ts';
 import {
@@ -429,9 +430,47 @@ export function SelectionPanel(
   const [error, setError] = useState('');
 
   if (selected.length > 1) {
+    const procCount = selected.filter((u) => findNode(draft, u)?.node.kind === 'processor').length;
+    const shared = procCount ? sharedRels(draft, selected, c.catalog) : [];
+    const anyBound = selected.some((u) => draft.bindings[u]);
     return (
       <>
         <h3>{selected.length} nodi selezionati</h3>
+        {procCount > 1 && (
+          <>
+            <h3>Relationship in comune</h3>
+            <p class="muted" style={{ marginTop: 0 }}>
+              {`Cambia la destinazione su tutti i ${procCount} processor selezionati che hanno quella relationship.`}
+            </p>
+            {!shared.length && <div class="muted">Nessuna relationship in comune.</div>}
+            <div class="rels">
+              {shared.map((r) => (
+                <Fragment key={r.rel}>
+                  <span class="rel" title={r.count < procCount ? `in ${r.count} di ${procCount}` : undefined}>
+                    {r.rel}
+                    {r.count < procCount && <span class="muted">{` (${r.count}/${procCount})`}</span>}
+                  </span>
+                  <select value={r.key ?? ''} onChange={(e) => update((d) => setRelOnAll(d, selected, r.rel, val(e), c.catalog))}>
+                    {r.key === undefined && (
+                      <option value="" disabled>
+                        — diverse —
+                      </option>
+                    )}
+                    {r.key === 'branch' && (
+                      <option value="branch" disabled>
+                        ↳ ramo (di ciascuno)
+                      </option>
+                    )}
+                    <option value="main">↓ flusso principale</option>
+                    <option value="rule">regola globale</option>
+                    <ActionOptions draft={draft} withKeep={anyBound || r.key === 'keep'} />
+                  </select>
+                </Fragment>
+              ))}
+            </div>
+          </>
+        )}
+        <h3>Raggruppa</h3>
         <label class="field">
           <span>Nome del process group</span>
           <input type="text" value={groupName} onInput={(e) => setGroupName(val(e))} />
@@ -452,6 +491,19 @@ export function SelectionPanel(
           Le porte di ingresso e uscita vengono create e collegate da sole. Se i nodi esistono già su NiFi, vengono spostati
           dentro il nuovo gruppo così come sono (stesso processor, niente da reinserire).
         </p>
+        <h3>Elimina</h3>
+        <button
+          class="btn small danger"
+          title={anyBound ? 'Quelli che esistono su NiFi verranno eliminati anche lì quando applichi le modifiche' : ''}
+          onClick={() => {
+            update((d) => {
+              for (const u of selected) if (findNode(d, u)) removeNode(d, u);
+            });
+            c.clearSelection();
+          }}
+        >
+          {`Elimina i ${selected.length} nodi selezionati`}
+        </button>
       </>
     );
   }

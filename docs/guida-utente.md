@@ -77,6 +77,13 @@ ingresso e uscita vengono create e collegate da sole. **Sciogli il gruppo** fa i
 NiFi, quando applichi vengono **spostati** nel gruppo così come sono (stesso processor, con property sensibili, code e
 stato): non vengono ricreati. Lo stesso vale nel verso opposto, sciogliendo un gruppo.
 
+**Modificare più nodi insieme.** Con più nodi selezionati (Shift o Ctrl + click) il pannello mostra anche le
+**Relationship in comune** ai processor scelti: per ognuna la destinazione, se è la stessa per tutti, o "— diverse —".
+Sceglierne una (flusso principale, regola globale, termina, riprova, lascia aperta, un **gestore**…) la imposta su tutti
+i processor selezionati che hanno quella relationship; quelle che non tutti hanno mostrano quanti la hanno (es. 2/3).
+I rami restano di ciascun processor. **Elimina i nodi selezionati** li toglie tutti in una volta (quelli già su NiFi
+vengono eliminati anche lì quando applichi).
+
 **Porte in più.** Un process group ha una porta "in" e una "out" per la catena principale. Nel pannello del gruppo,
 **Porte in più** ne aggiunge altre:
 
